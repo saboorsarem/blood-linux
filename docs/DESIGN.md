@@ -149,11 +149,11 @@ of `bmkdir`, `brmdir`, `btouch`, `brm`, `bcp`, `bmv` — matches GNU coreutils w
 
 ## Testing strategy
 
-- **Blood unit tests** (`src/*_tests.blood`, 75 tests) run the `cmd_*` functions against
+- **Blood unit tests** (`src/*_tests.blood`, 74 tests) run the `cmd_*` functions against
   `MemFs`, `Stdio.Capture`, `Env.Fixed` and `Clock.Test`, asserting stdout, stderr and the exit
   code. Pure helpers (`dirname_of`, `basename_of`, `wc_feed`, `head_cut`, `tail_start`,
   `compare_at`, `color_enabled`) are tested directly.
-- **Shell integration tests** (`tests/integration.sh`, 190 assertions) run the compiled binary
+- **Shell integration tests** (`tests/integration.sh`, 202 assertions) run the compiled binary
   against a temporary directory to cover what only a real process shows: arguments, exit statuses,
   colours on a pipe, permission errors, symlinks, and the wall time of `bsleep`.
 - **Conformance tests** (`tests/conformance.sh`) compare against GNU coreutils as described above.

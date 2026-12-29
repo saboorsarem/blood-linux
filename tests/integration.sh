@@ -473,11 +473,11 @@ check "bdirname drops the last component" "a" "$("$BIN" bdirname a/b)"
 check "bdirname of a bare name is dot" "." "$("$BIN" bdirname name)"
 check "bdirname of a root path is root" "/" "$("$BIN" bdirname /a)"
 check "bdirname ignores a trailing slash" "a" "$("$BIN" bdirname a/b/)"
-check "bdirname prints one line per path" $'a\n.\n' "$("$BIN" bdirname a/b name)"
+check "bdirname prints one line per path" $'a\n.' "$("$BIN" bdirname a/b name)"
 check "bbasename keeps the last component" "b" "$("$BIN" bbasename a/b)"
 check "bbasename of root is root" "/" "$("$BIN" bbasename /)"
 check "bbasename ignores a trailing slash" "b" "$("$BIN" bbasename /a/b/)"
-check "bbasename prints one line per path" $'b\nd\n' "$("$BIN" bbasename a/b c/d)"
+check "bbasename prints one line per path" $'b\nd' "$("$BIN" bbasename a/b c/d)"
 set +e
 "$BIN" bdirname 2>"$work/err.txt"; status=$?
 set -e
