@@ -6,48 +6,68 @@ What Blood 0.0.26 does not provide for these tools yet, what `blood-linux` does 
 
 A Blood package has one entry point (`entry: "blinux.main"`), so `bls`, `bcat` and the rest are subcommands of one `blood-linux` binary rather than nine separate executables.
 
-*Design note:* the binary already receives `argv[0]` through `std.os.args()`. A future version can dispatch on the program name when it ends in `bls`, `bcat`, … so symlinks named after the tools work without a second build. That needs a decision about naming a binary whose name collides with the subcommand, so it is left for after v0.1.0.
+*Design note:* the binary already receives `argv[0]` through `std.os.args()`. A future version can dispatch on the program name when it ends in `bls`, `bcat`, … so symlinks named after the tools work without a second build.
 
-## BLOCKED — `buname` does not call `uname(2)`
+## BLOCKED — `buname` has no uname(2) syscall it may call
 
-The standard library exposes no `uname` service. `buname` reads the same strings from `/proc/sys/kernel/ostype`, `hostname`, `osrelease` and `version`, and names the machine from `std.os.host_cpu()` (the CPU the binary runs on: `x86_64` or `aarch64`).
+Blood 0.0.26 declares `uname(2)` as the raw extern service `std.os.UnameSys`. A package may declare an `extern service` only with the `.Ffi` capability, and `blood-linux` takes no FFI capability, so the tool cannot make that call itself.
 
-Consequences:
+What `buname` reads instead:
 
-- Without `/proc` (a chroot, an unusual container), `-r` and `-v` print `unknown` and `-s` falls back to `Linux`.
-- `-a` stands for every field the tool knows; there is no separate OS name field (`-o`).
-- The machine string reflects the build target, which is the same thing `uname -m` reports for a normal build.
+| Field | Source |
+| --- | --- |
+| `-s` kernel name | `/proc/sys/kernel/ostype`, falling back to `Linux` |
+| `-n` host name | `std.sys.Env.hostname()` — std's own `uname` binding — then `/proc/sys/kernel/hostname`, then `unknown` |
+| `-r` release | `/proc/sys/kernel/osrelease`, falling back to `unknown` |
+| `-v` version | `/proc/sys/kernel/version`, falling back to `unknown` |
+| `-m` machine | the CPU the binary runs on (`std.os.host_cpu()`): `x86_64` or `aarch64` |
 
-*Design note:* a real `uname(2)` call would need a `std.sys` binding for the syscall. Until then `/proc` is the closest honest equivalent; the tool never reports a value it did not read.
+Consequences: without `/proc` (a chroot, an unusual container) `-r` and `-v` print `unknown`; `-a` stands for every field the tool knows and there is no separate OS-name field (`-o`); `-m` reports the build target's CPU, which is what `uname -m` reports for a normal build. The tool never prints a value it did not read.
 
-## BLOCKED — `bstat` reports only what `std.sys.Stat` exposes
+*Design note:* when the project is willing to take the `.Ffi` capability for a standard-library binding only — no hand-written foreign code — `buname` can call `std.os.UnameSys.uname` directly and drop the `/proc` fallback.
 
-`std.sys.Stat` carries the file kind, length, mode word and modification time. There is no inode number, link count, owner or group, access or change time, or nanosecond precision in the type, so `bstat` prints `file`, `kind`, `size`, `mode` (octal plus the `-rw-r--r--` form) and `mtime` only.
+## BLOCKED — `bstat` prints only the fields `std.sys.Stat` carries
 
-*Design note:* the fields would slot into the existing `key: value` output without changing the exit codes. Add them when `std.sys.Stat` carries them, so the tool stays free of foreign calls.
+`std.sys.Stat` in Blood 0.0.26 has `kind`, `len`, `mode`, `inode`, `inode_hi`, `dev`, `nlink`, `modified` and `changed`. `bstat` prints all of them except the split inode halves.
+
+Missing from the type, so missing from the output:
+
+- **owner and group** (`uid`, `gid`) — no field and no service to read them;
+- **access time** (`atime`) — the type carries modification and change times only;
+- **block count, block size, filesystem type** — not carried.
+
+*Design note:* the fields would slot into the existing `key: value` output without changing the exit codes. Add them when `std.sys.Stat` carries them.
+
+## BLOCKED — colour policy is local, not `std.sys.ColorMode`
+
+`std.sys.ColorMode.is_enabled` needs `std.os.Libc` for its Windows virtual-terminal path. `bls` implements the same three-way choice in six lines (`--color=always|never|auto`): `always` paints, `never` does not, `auto` paints only when `std.sys.Stdio.is_tty(1)` is true and `NO_COLOR` is empty.
+
+Not honoured: `FORCE_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, `TERM=dumb`, and enabling virtual-terminal processing on a legacy Windows console.
 
 ## BLOCKED — `bls` extras
 
-`bls` lists a directory sorted byte by byte, with `-l` (mode, size, mtime) and `-a` (dot files). It does not implement:
+Implemented: `-l`, `-a`, `-h`, `-R` and `--color`. Not implemented:
 
-- symlink targets in `-l`, recursion (`-R`), size units other than the fixed `-l` format, colour output, or sort keys (`-t`, `-S`, `-r`);
-- reading of directory entries directly; names come from `std.sys.Fs.list`, which already supplies `name`, `kind` and `hidden`.
+- symlink targets in `-l` (the target path is not in `std.sys.Stat`; reading it needs a `readlink` service);
+- sort keys (`-t`, `-S`, `-r`), `-d`, `-F`/`--classify`, inode (`-i`) and block (`-s`) columns;
+- `.` and `..` entries — `std.sys.Fs.list` does not report them.
 
-*Design note:* every one of these is a small addition on top of the current line formatter. Colour is deliberately left out so piped output stays plain.
+*Design note:* each is a small addition on top of the current line formatter. `-i` is trivial (`st.inode` is available) and can ship without new std APIs.
 
-## BLOCKED — `benv` cannot change the environment
+## BLOCKED — `bsleep` cannot append units
 
-`std.sys.Env` is a read-only snapshot service; there is no way to add or remove a variable for a child process. `benv` therefore prints `NAME=VALUE` lines, sorted, filtered by the names given as arguments. A `-i` or `NAME=VALUE` setter would need both a mutable environment service and a process-spawn service.
+`bsleep` accepts whole or fractional seconds (`2`, `0.25`, `.5`, up to nine fraction digits) because `std.time` exposes `Duration` constructors (`seconds`, `millis`, `nanos`), so the tool parses the digits itself and multiplies. Unit suffixes (`500ms`, `1m`) are **not** accepted: the argument grammar is a plain decimal number of seconds, and the tool exits 2 on anything else.
 
-## BLOCKED — `bsleep` is whole seconds only
+`std.sys.Clock` also does not report whether the sleep was interrupted, so the exit code cannot distinguish a completed sleep from an interrupted one.
 
-`std.time.sleep` takes a `std.time.Duration`, but no duration parser is exposed, and `std.sys.Clock` does not report whether the sleep was interrupted. `bsleep` therefore accepts a non-negative whole number of seconds and exits 2 on anything else.
+*Design note:* suffix parsing is pure Blood on top of `Duration`; it was left out to keep `bsleep`'s grammar the same as `sleep(1)`'s seconds argument.
 
-*Design note:* suffixes (`500ms`, `1m`) and fractional seconds can be parsed in pure Blood on top of the existing `Duration`; the tool's argument parsing already has a dedicated function for it.
+## Implemented since the first cut
 
-## BLOCKED — no standard input
-
-`bcat` reads named files only; `-` does not mean standard input. The `std.sys.Stdio` service does expose the input stream, but the tools in v0.1.0 are all file- and argument-driven, so the extra path is left for later.
+- **Standard input for `bcat`** — `std.sys.Stdio.read_in` is exposed, so `bcat` with no file operand, or where `-` is named, copies standard input to standard output one read at a time. Not supported: `-n` numbering, `-A`/`-E`/`-T` display options.
+- **`benv` exit status** — with names, `benv` exits 1 when none of them is set, like `printenv`; an unset name prints nothing. Not supported: `-0` NUL-separated output (easy to add), `-i` clearing (blocked: `std.sys.Env` is a read-only service).
+- **`becho`** — `-n` and `--`; arguments are printed verbatim and never expanded; the calling shell does the expansion.
+- **`btrue` / `bfalse`** — exit 0 and 1, dispatched like every other subcommand.
 
 ## Not blocked, deliberately out of scope
 
@@ -56,4 +76,4 @@ Consequences:
 
 ## Verification gaps on the development machine
 
-The Blood 0.0.26 toolchain on Windows needs the MSVC C runtime link libraries to produce executables. On a machine without Visual Studio Build Tools, `blood check` and `blood lint` run, but `blood test` and `blood build` cannot link. The repository's CI runs the full sequence (type check, lint, VM tests, native Linux build, shell integration tests) on `ubuntu-latest`, and that is where the release binary is built.
+The Blood 0.0.26 toolchain on Windows needs the MSVC C runtime link libraries to produce executables. On a machine without Visual Studio Build Tools, `blood check` and `blood lint` run, but `blood test` and `blood build` cannot link. The repository's CI runs the full sequence (type check, lint, Blood tests, native Linux build, shell integration tests) on `ubuntu-latest`, and that is where the release binary is built.

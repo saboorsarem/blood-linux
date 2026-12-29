@@ -4,27 +4,90 @@
 [![Release](https://img.shields.io/github/v/release/saboorsarem/blood-linux)](https://github.com/saboorsarem/blood-linux/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Pure-Blood Linux userspace tools: small, self-contained command line utilities written for the [Blood](https://github.com/anomalyco/blood) toolchain (0.0.26), with no C, Rust, Electron, TypeScript, Node or AI code in the project.
+Pure-Blood Linux userspace tools: small, self-contained command line utilities written for the [Blood](https://github.com/anomalyco/blood) toolchain (0.0.26), with no C, Rust, Electron, TypeScript, Node, AI or foreign-function code in the project.
 
 `blood-linux` is **experimental**. It is a userspace toolbox that reads and writes files and prints information; it does not touch kernel interfaces beyond the ordinary system calls the Blood standard library exposes, and it makes no claim of kernel support.
 
 ## Tools
 
-One binary, one subcommand per tool:
+One binary, one subcommand per tool. `blood-linux <tool> --help` prints that tool's usage.
 
 | Command | What it does |
 | --- | --- |
-| `blood-linux bls [-l] [-a] [path...]` | list a directory (sorted), `-l` shows mode, size, mtime, `-a` shows dot files |
-| `blood-linux bcat <file...>` | print file contents |
-| `blood-linux becho [-n] [text...]` | print text, `-n` omits the newline |
-| `blood-linux bstat <file...>` | file kind, size, mode and modification time |
-| `blood-linux benv [name...]` | environment variables as `NAME=VALUE`, optionally filtered to the names given |
-| `blood-linux buname [-snrvm]` | kernel name, host, release, version and machine (`-a` shows every field) |
-| `blood-linux bsleep <seconds>` | pause for a whole number of seconds |
+| `blood-linux bls [-l] [-a] [-h] [-R] [--color] [path...]` | list a directory, sorted byte by byte |
+| `blood-linux bcat [file...]` | print files, or copy standard input when no file is named (`-` also reads standard input) |
+| `blood-linux becho [-n] [text...]` | print arguments joined by spaces, `-n` omits the newline |
+| `blood-linux bstat <file...>` | kind, size, mode, inode, links, device, mtime and ctime |
+| `blood-linux benv [name...]` | environment as sorted `NAME=VALUE` lines, optionally narrowed to names |
+| `blood-linux buname [-snrvm] [-a]` | kernel name, host, release, version and machine |
+| `blood-linux bsleep <seconds>` | pause for whole or fractional seconds |
 | `blood-linux btrue` / `blood-linux bfalse` | exit 0 / exit 1 |
 | `blood-linux --version` / `--help` | version and usage |
 
 Every tool uses the Blood standard library (`std.sys`, `std.os`, `std.time`) directly. There is no foreign function interface and no C shim.
+
+### Examples
+
+```sh
+# list, with details, human sizes, dot files, recursion and colour
+blood-linux bls
+blood-linux bls -l /etc
+blood-linux bls -lh /var/log
+blood-linux bls -la
+blood-linux bls -R src
+blood-linux bls --color /tmp          # ANSI colours: blue dirs, cyan links, green executables
+blood-linux bls --color=auto /tmp     # colour only when stdout is a terminal
+
+# read files or pipe something in
+blood-linux bcat README.md
+blood-linux bcat a.txt b.txt
+printf 'hi\n' | blood-linux bcat
+echo hi | blood-linux bcat - a.txt    # the dash stands for standard input
+
+# print text
+blood-linux becho hello world
+blood-linux becho -n "no newline"
+
+# inspect a file
+blood-linux bstat README.md
+
+# environment
+blood-linux benv                      # every variable, sorted
+blood-linux benv PATH HOME            # only the names given (exits 1 if none is set)
+
+# kernel and machine
+blood-linux buname
+blood-linux buname -srm
+blood-linux buname -a
+
+# wait and exit codes
+blood-linux bsleep 2
+blood-linux bsleep 0.25
+blood-linux btrue;  echo $?           # 0
+blood-linux bfalse; echo $?           # 1
+```
+
+### Flags
+
+`bls`
+
+| Flag | Effect |
+| --- | --- |
+| `-l`, `--long` | mode, size, mtime and name |
+| `-a`, `--all` | include dot files (and descend into dot directories with `-R`) |
+| `-h`, `--human-readable` | sizes in the shortest unit that fits (`1.5 KiB`) instead of raw bytes; only with `-l` |
+| `-R`, `--recursive` | list subdirectories after their parent, each under a `path:` header |
+| `--color`, `--color=always\|never\|auto` | ANSI colours; `auto` paints only on a terminal and honours `NO_COLOR` |
+
+`bstat` prints one `key: value` line per field: `file`, `kind`, `size`, `mode` (octal and `-rw-r--r--`), `inode`, `links`, `device`, `mtime`, `ctime`. No `user` or `group` line: Blood 0.0.26's `std.sys.Stat` does not carry them (see `GAP_ANALYSIS.md`).
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | success (`btrue` too) |
+| `1` | a named file or directory could not be read or stat'ed (`bcat`, `bls`, `bstat`), `benv` found none of the names it was given, a stream failed, or `bfalse` |
+| `2` | usage error: missing operand, a duration `bsleep` cannot parse, or an unknown tool |
 
 ## Build
 
@@ -41,26 +104,49 @@ Then, from the repository root:
 ```sh
 blood check
 blood lint src/
-blood test --engine vm --all-reaching
+blood test --all-reaching
 blood build -o dist/blood-linux
+dist/blood-linux --version      # blood-linux 0.1.0
 ```
 
 Building needs Clang 16+ and lld, which the toolchain uses as its code generator and linker.
 
 ## Tests
 
-- **VM tests** under `src/*_tests.blood` cover argument parsing, number and mode formatting, sorting, the environment filter and every tool's exit code and output. File-system and clock tools run against the standard library's in-memory layers (`std.sys.MemFs`, `std.sys.Clock.Test`, `std.sys.Stdio.Capture`), so the results never depend on the machine.
-- **Shell integration tests** live in `tests/integration.sh` and run the built binary against a scratch directory. They check `--version`, `bls` with and without flags, `bcat`, `becho`, `bstat`, `benv`, `buname`, `bsleep` and the exit codes of `btrue`/`bfalse`.
+- **Blood tests** under `src/*_tests.blood` cover argument parsing for every flag, size and mode
+  formatting, duration parsing, sorting, the environment filter, and every tool's output and exit
+  code. File-system, clock, standard-stream and environment tools run against the standard
+  library's in-memory layers (`std.sys.MemFs`, `std.sys.Clock.Test`, `std.sys.Stdio.Capture`,
+  `std.sys.Env.Fixed`), so results never depend on the machine.
+- **Shell integration tests** in `tests/integration.sh` run the built binary against a scratch
+  directory: flags, colours, recursion, stdin, permission-denied paths, exit codes and the
+  `bsleep` delay itself.
 
 ```sh
 bash tests/integration.sh dist/blood-linux
 ```
 
-CI (`.github/workflows/linux.yml`) runs the type check, lint, VM tests, a native Linux x86_64 build and the integration tests on `ubuntu-latest`.
+CI (`.github/workflows/linux.yml`) runs `blood check`, `blood lint src/`, the Blood tests, a
+native Linux x86_64 build and the integration tests on `ubuntu-latest`.
+
+## Limitations
+
+- `buname` reads `/proc/sys/kernel/*` for the kernel name, release and version, and names the
+  machine from the CPU the binary runs on; `std.sys.Env.hostname()` supplies the host name. Blood
+  0.0.26 exposes `uname(2)` only as a raw extern service that needs the `.Ffi` capability, which
+  this project does not take.
+- `bstat` prints only the fields `std.sys.Stat` carries — no owner, group, or access time.
+- One binary with subcommands only: Blood packages have one entry point.
+- `bsleep` takes seconds with up to nine fraction digits; no `ms`/`s`/`m` suffixes.
+- `bls` sorts by bytes, always, and prints no symlink targets or inode columns.
+- Colour: `--color=auto` checks whether stdout is a terminal and `NO_COLOR`; `FORCE_COLOR` and
+  `CLICOLOR_FORCE` are not consulted.
+
+The full list, with design notes, is in [GAP_ANALYSIS.md](GAP_ANALYSIS.md).
 
 ## Design
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the module layout and [GAP_ANALYSIS.md](GAP_ANALYSIS.md) for what Blood 0.0.26 does not expose and what is therefore left out.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the module layout.
 
 ## Roadmap
 

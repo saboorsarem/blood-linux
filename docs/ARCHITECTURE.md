@@ -6,18 +6,18 @@
 
 | Module | Role |
 | --- | --- |
-| `src/main.blood` | `main`, `run`, `dispatch`, the usage text, the `--version` / `--help` paths and the exit codes |
-| `src/args.blood` | argument parsing for `bls` and `becho`, word joining, duration parsing, name order and hidden-name tests |
+| `src/main.blood` | `main`, `run`, `dispatch`, the tool list, the usage text, per-tool `--help` and the exit codes |
+| `src/args.blood` | argument parsing for `bls` (with the colour policy) and `becho`, path joining, word joining, duration parsing, name order and hidden-name tests |
 | `src/fmt.blood` | human-readable sizes, POSIX mode strings, padding and the kind letter used by `bls -l` |
 | `src/io.blood` | the two output helpers (`out`, `err`) every tool writes through |
-| `src/ls.blood` | `bls`: directory listing and the `-l` line format |
-| `src/cat.blood` | `bcat`: file contents over `std.sys.Fs.read` |
+| `src/ls.blood` | `bls`: directory listing, recursion, colour, and the `-l` line format |
+| `src/cat.blood` | `bcat`: file contents over `std.sys.Fs.read`, and standard input over `std.sys.Stdio.read_in` |
 | `src/echo.blood` | `becho`: words joined with single spaces |
-| `src/stat.blood` | `bstat`: kind, size, octal mode, mode string and mtime |
+| `src/stat.blood` | `bstat`: the `key: value` lines, kind names and octal modes |
 | `src/env.blood` | `benv`: `std.os.environ_bytes()` split into `NAME=VALUE` lines, sorted and optionally filtered |
-| `src/uname.blood` | `buname`: reads `/proc/sys/kernel/{ostype,hostname,osrelease,version}` and names the machine from `std.os.host_cpu()` |
+| `src/uname.blood` | `buname`: host name from `std.sys.Env.hostname()`, the other kernel fields from `/proc/sys/kernel/*`, machine from `std.os.host_cpu()` |
 | `src/sleep.blood` | `bsleep`, `btrue`, `bfalse` |
-| `src/*_tests.blood` | VM tests for the modules above |
+| `src/*_tests.blood` | tests for the modules above |
 
 ## Capabilities
 
@@ -30,20 +30,32 @@ provide { std.sys.Host } {
 }
 ```
 
-`std.sys.Host` is the standard library's bundle of the machine layers: file system, environment, standard streams and clock. Each tool declares exactly the services it uses — `cmd_ls` needs `std.sys.Fs` and `std.sys.Stdio`, `cmd_sleep` needs `std.sys.Stdio` and `std.sys.Clock`, `cmd_env` needs `std.sys.Env` and `std.sys.Stdio` — and the type checker refuses any call that asks for a service the enclosing function does not hold. That is also what lets the tests swap in `std.sys.MemFs`, `std.sys.Env.Fixed`, `std.sys.Stdio.Capture` and `std.sys.Clock.Test` without touching the tool code.
+`std.sys.Host` is the standard library's bundle of the machine layers: file system, environment, standard streams and clock. Each tool declares exactly the services it uses — `cmd_ls` needs `std.sys.Fs`, `std.sys.Env` and `std.sys.Stdio`, `cmd_sleep` needs `std.sys.Stdio` and `std.sys.Clock`, `cmd_env` needs `std.sys.Env` and `std.sys.Stdio` — and the type checker refuses any call that asks for a service the enclosing function does not hold. That is also what lets the tests swap in `std.sys.MemFs`, `std.sys.Env.Fixed`, `std.sys.Stdio.Capture` and `std.sys.Clock.Test` without touching the tool code.
+
+The package declares no `.Ffi` capability, so it cannot declare or provide an `extern service`; that is why `buname` reads `/proc` instead of calling `uname(2)` (see `GAP_ANALYSIS.md`).
+
+## Listing model (`bls`)
+
+`parse_ls_args` produces an `LsArgs` value: `long`, `all`, `human`, `recursive`, the requested `color` policy, the resolved `paint` flag and the paths. `cmd_ls` resolves `paint` once (via `color_enabled`) and calls `visit_path` for each operand:
+
+- a file operand is printed as one formatted line;
+- a directory is listed with `list_dir`, which sorts names, prints one line per entry, and — with `-R` — collects subdirectories and visits each one after the parent, preceded by a blank line and a `path:` header.
+
+`format_line(name, stat, opts)` is the single place the long form is built: kind letter, mode string, size (raw bytes, or `format_size` with `-h`), RFC 3339 mtime and the name, painted when `opts.paint` is set. `paint_name` and `ansi_code` map kinds to colours and are pure, so the colour tests need no terminal.
 
 ## Exit codes
 
-`0` on success, `1` when a named file or directory cannot be read or stat'ed (`bcat`, `bls`, `bstat`) or for `bfalse`, and `2` for a usage error (missing operand, a duration `bsleep` cannot parse, an unknown subcommand).
+`0` on success, `1` when a named file or directory cannot be read or stat'ed (`bcat`, `bls`, `bstat`), when `benv` finds none of the names it was given, when a stream fails, or for `bfalse`, and `2` for a usage error (missing operand, a duration `bsleep` cannot parse, an unknown subcommand).
 
 ## Text output
 
 - `bls` sorts names byte by byte with `sort_names`, so listings are stable across locales.
-- `bls -l` prints the kind letter and mode from `mode_string`, the size from `format_size`, and the mtime from `std.time.format_rfc3339`.
+- `bls -l` prints the kind letter and mode from `mode_string`, the size from `format_size` or the raw byte count, and the mtime from `std.time.format_rfc3339`.
 - `bstat` prints one `key: value` line per field so the output is easy to read and to assert on.
-- `benv` sorts its lines so `benv` output is diffable; pass names to narrow it to those variables.
+- `benv` sorts its lines so its output is diffable; pass names to narrow it to those variables.
 - Errors go to standard error and name the tool that failed, as `bcat: /missing: cannot read`.
+- Colour is opt-in: `--color` paints unconditionally, `--color=auto` only on a terminal with `NO_COLOR` unset, and anything else stays plain, so piped output never carries escapes.
 
 ## Testing strategy
 
-Tools are pure functions of `(args, services)`. The VM tests provide in-memory layers and assert on captured stdout, stderr and the returned exit code, so they are deterministic and need no files on disk. The shell integration tests in `tests/integration.sh` then run the compiled binary against a temporary directory to check what only a real process can show: argv handling, exit statuses, and output written to the actual standard streams.
+Tools are pure functions of `(args, services)`. The Blood tests provide in-memory layers and assert on captured stdout, stderr, stdin and the returned exit code, so they are deterministic and need no files on disk. The shell integration tests in `tests/integration.sh` then run the compiled binary against a temporary directory to check what only a real process can show: argv handling, exit statuses, colours on a pipe, permission-denied paths, and the elapsed time of a fractional `bsleep`.
