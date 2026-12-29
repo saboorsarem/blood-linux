@@ -1,7 +1,14 @@
 namespace blinux
 
+/// One entry of a directory listing: its name and the metadata of the entry itself (`lstat`).
+pub struct LsEntry {
+    pub name: str
+    pub stat: std.sys.Stat
+}
+
 /// `bls` — list a directory or name a file.
-/// `-l` details, `-a` dot files, `-h` human sizes, `-R` recursive, `--color` ANSI colours.
+/// `-l` details, `-a` dot files plus `.` and `..`, `-h` human sizes, `-i` inode, `-R` recursive,
+/// `-t`/`-S`/`-r` sort keys, `--color` ANSI colours.
 /// Symbolic links are never followed: `-l` shows `name -> target`, and `-R` does not descend
 /// into a link, so a link loop cannot trap the listing.
 pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
@@ -25,10 +32,10 @@ pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio 
 /// descended into. A symlink is never descended into, whatever it points at.
 priv fn visit_path(path: str, opts: LsArgs, header: bool) -> bool
     needs { std.sys.Fs, std.sys.Stdio } {
-    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => {
+    let st = lstat_opt(path) ?? {
         err("bls: cannot access '${path}'\n")
         return false
-    } }
+    }
     if st.kind is .Dir {
         if header { out("${path}:\n") }
         return list_dir(path, opts)
@@ -38,29 +45,46 @@ priv fn visit_path(path: str, opts: LsArgs, header: bool) -> bool
     true
 }
 
-/// Lists the entries of one directory, sorted, then recurses into its subdirectories when asked.
+/// Lists the entries of one directory in the order asked for, then recurses into its real
+/// subdirectories when `-R` is set. `.` and `..` appear with `-a` and are never descended into.
 priv fn list_dir(path: str, opts: LsArgs) -> bool needs { std.sys.Fs, std.sys.Stdio } {
-    let entries = std.sys.Fs.list(path) catch { std.sys.IoError { .. } => {
+    let entries: Vec<LsEntry> = Vec.new<LsEntry>()
+    let failed = false
+    if opts.all {
+        match lstat_opt(path) {
+            .Some(st) => entries.push(LsEntry { name: ".", stat: st }),
+            .None => {},
+        }
+        match lstat_opt(parent_path(path)) {
+            .Some(st) => entries.push(LsEntry { name: "..", stat: st }),
+            .None => {},
+        }
+    }
+    let listed = std.sys.Fs.list(path) catch { std.sys.IoError { .. } => {
         err("bls: cannot read '${path}'\n")
         return false
     } }
-    let names: Vec<str> = []
-    for e in entries {
-        if opts.all || !is_hidden_name(e.name) { names.push(e.name.clone()) }
+    for e in listed {
+        if opts.all || !is_hidden_name(e.name) {
+            let full = join_path(path, e.name)
+            match lstat_opt(full) {
+                .Some(st) => entries.push(LsEntry { name: e.name.clone(), stat: st }),
+                .None => {
+                    err("bls: cannot access '${full}'\n")
+                    failed = true
+                },
+            }
+        }
     }
-    let sorted = sort_names(names)
-    let failed = false
+    let ordered = sort_entries(entries, opts)
     let subdirs: Vec<str> = []
-    for name in sorted {
-        let full = join_path(path, name)
-        let st = std.sys.Fs.lstat(full) catch { std.sys.IoError { .. } => {
-            err("bls: cannot access '${full}'\n")
-            failed = true
-            continue
-        } }
-        let label = if opts.long { with_link_target(name, st, full) } else { name.clone() }
-        out("${format_line(label, st, opts)}\n")
-        if opts.recursive && st.kind is .Dir { subdirs.push(full.clone()) }
+    for e in ordered {
+        let full = join_path(path, e.name)
+        let label = if opts.long { with_link_target(e.name, e.stat, full) } else { e.name.clone() }
+        out("${format_line(label, e.stat, opts)}\n")
+        if opts.recursive && e.stat.kind is .Dir && e.name != "." && e.name != ".." {
+            subdirs.push(full.clone())
+        }
     }
     for d in subdirs {
         out("\n")
@@ -69,13 +93,64 @@ priv fn list_dir(path: str, opts: LsArgs) -> bool needs { std.sys.Fs, std.sys.St
     !failed
 }
 
-/// Whether ANSI colours are written: always for `Always`, never for `Never`, and for `Auto`
-/// only on a terminal, unless `NO_COLOR` is set.
+/// Orders entries by the sort key `opts` names, ties broken by name, then reversed for `-r`.
+pub fn sort_entries(entries: Vec<LsEntry>, opts: LsArgs) -> Vec<LsEntry> {
+    let out = entries.clone()
+    let i: u64 = 1
+    while i < out.len() {
+        let cur = out[i].clone()
+        let j = i
+        while j > 0 && entry_after(cur, out[j - 1], opts) {
+            out[j] = out[j - 1].clone()
+            j -= 1
+        }
+        out[j] = cur.clone()
+        i += 1
+    }
+    out
+}
+
+/// True when `a` belongs after `b` in the order `opts` asks for.
+pub fn entry_after(a: LsEntry, b: LsEntry, opts: LsArgs) -> bool {
+    if opts.reverse { return entry_precedes(a, b, opts.sort) }
+    entry_precedes(b, a, opts.sort)
+}
+
+/// True when `a` belongs before `b`: by name (byte order), by modification time (newest first),
+/// or by size (largest first), with the name breaking ties in ascending order.
+pub fn entry_precedes(a: LsEntry, b: LsEntry, key: SortKey) -> bool {
+    if key is .Time {
+        if a.stat.modified.ns != b.stat.modified.ns { return a.stat.modified.ns > b.stat.modified.ns }
+    } else if key is .Size {
+        if a.stat.len != b.stat.len { return a.stat.len > b.stat.len }
+    }
+    name_before(a.name, b.name)
+}
+
+/// Whether ANSI colours are written: always for `Always`, never for `Never`, and for `Auto` only
+/// on a terminal. `NO_COLOR` set and non-empty disables colour and wins over `FORCE_COLOR` and
+/// `CLICOLOR_FORCE`, which enable it when set to anything but `0`.
 pub fn color_enabled(mode: std.sys.ColorMode) -> bool needs { std.sys.Env, std.sys.Stdio } {
     if mode is .Always { return true }
     if mode is .Never { return false }
     if (std.sys.Env.var("NO_COLOR") ?? "").len() > 0 { return false }
+    if force_color(std.sys.Env.var("FORCE_COLOR")) { return true }
+    if force_color(std.sys.Env.var("CLICOLOR_FORCE")) { return true }
     std.sys.Stdio.is_tty(1i32)
+}
+
+/// Whether a force-colour variable asks for colour: non-empty and not `"0"`.
+pub fn force_color(value: Option<str>) -> bool {
+    match value {
+        .Some(v) => v.len() > 0 && v != "0",
+        .None => false,
+    }
+}
+
+/// Metadata for `path` itself, `None` when it cannot be read.
+pub fn lstat_opt(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return .None }
+    .Some(st)
 }
 
 /// Whether `path` leads to something that exists after following symbolic links. A dangling
@@ -106,8 +181,8 @@ pub fn with_link_target(name: str, st: std.sys.Stat, path: str) -> str needs { s
     }
 }
 
-/// One listing line: the bare label, or the `-l` columns (mode, size, mtime, name) with the size
-/// in bytes or, with `-h`, in the shortest unit that fits.
+/// One listing line: the bare label, or the `-l` columns — inode with `-i`, then mode, size and
+/// mtime — with the size in bytes or, with `-h`, in the shortest unit that fits.
 pub fn format_line(label: str, st: std.sys.Stat, opts: LsArgs) -> str {
     let shown = if opts.paint { paint_name(label, st) } else { label.clone() }
     if !opts.long { return shown }
@@ -116,7 +191,8 @@ pub fn format_line(label: str, st: std.sys.Stat, opts: LsArgs) -> str {
     let kinded = "${letter}${mode[1..mode.len()]}"
     let size = if opts.human { format_size(st.len) } else { "${st.len}" }
     let when = std.time.format_rfc3339(st.modified)
-    "${pad_right(kinded, 11)} ${pad_left(size, 9)} ${when} ${shown.clone()}"
+    let ino = if opts.inode { "${pad_left("${st.inode}", 8)} " } else { "" }
+    "${ino}${pad_right(kinded, 11)} ${pad_left(size, 9)} ${when} ${shown.clone()}"
 }
 
 /// Wraps a label in the ANSI colour for its kind; entries without a colour are left unchanged.

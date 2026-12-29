@@ -1,21 +1,29 @@
 namespace blinux
 
+/// How `bls` orders the entries of a directory.
+@derive(Copy)
+pub enum SortKey { Name, Time, Size }
+
 /// Parsed flags for the `bls` tool.
 pub struct LsArgs {
     pub long: bool = false
     pub all: bool = false
     pub human: bool = false
     pub recursive: bool = false
+    pub inode: bool = false
+    pub sort: SortKey = .Name,
+    pub reverse: bool = false,
     /// The requested colour policy; `paint` is whether it applies to standard output.
     pub color: std.sys.ColorMode = std.sys.ColorMode.Never
     pub paint: bool = false
     pub paths: Vec<str> = []
 }
 
-/// Parses `bls` arguments: `-l` long, `-a` all, `-h` human sizes, `-R` recursive, combined short
-/// flags such as `-la`, the long forms `--long`, `--all`, `--human-readable`, `--recursive`,
-/// `--color` / `--color=always|never|auto`, `--` to end flags, and any number of paths. Unknown
-/// flags are ignored.
+/// Parses `bls` arguments: `-l` long, `-a` all (with `.` and `..`), `-h` human sizes, `-i` inode,
+/// `-R` recursive, `-t` sort by mtime, `-S` sort by size, `-r` reverse, combined short flags such
+/// as `-la`, the long forms `--long`, `--all`, `--human-readable`, `--recursive`, `--inode`,
+/// `--sort=name|time|size`, `--reverse`, `--color` / `--color=always|never|auto`, `--` to end
+/// flags, and any number of paths. Unknown flags are ignored.
 pub fn parse_ls_args(args: [str]) -> LsArgs {
     let r = LsArgs {}
     let end_flags = false
@@ -27,6 +35,10 @@ pub fn parse_ls_args(args: [str]) -> LsArgs {
             else if name == "long" { r.long = true }
             else if name == "human-readable" || name == "human" { r.human = true }
             else if name == "recursive" { r.recursive = true }
+            else if name == "inode" { r.inode = true }
+            else if name == "reverse" { r.reverse = true }
+            else if name == "sort" { r.sort = .Name }
+            else if name.starts_with("sort=") { r.sort = parse_sort_key(name[5..name.len()].clone()) }
             else if name == "color" { r.color = .Always }
             else if name.starts_with("color=") { r.color = parse_color_mode(name[6..name.len()].clone()) }
             continue
@@ -37,13 +49,24 @@ pub fn parse_ls_args(args: [str]) -> LsArgs {
                 if ch == 'l' { r.long = true }
                 else if ch == 'a' { r.all = true }
                 else if ch == 'h' { r.human = true }
+                else if ch == 'i' { r.inode = true }
                 else if ch == 'R' { r.recursive = true }
+                else if ch == 't' { r.sort = .Time }
+                else if ch == 'S' { r.sort = .Size }
+                else if ch == 'r' { r.reverse = true }
             }
             continue
         }
         r.paths.push(a.clone())
     }
     r
+}
+
+/// Parses a sort key word; anything unrecognised sorts by name.
+pub fn parse_sort_key(text: str) -> SortKey {
+    if text == "time" || text == "mtime" || text == "newest" { return .Time }
+    if text == "size" { return .Size }
+    .Name
 }
 
 /// Parses a colour policy word; anything unrecognised is `Never`, so output stays plain.
@@ -58,6 +81,22 @@ pub fn join_path(dir: str, name: str) -> str {
     if dir == "." { return name.clone() }
     if dir.ends_with("/") { return "${dir}${name}" }
     "${dir}/${name}"
+}
+
+/// The directory above `path`: `""` has none, `"/"` is its own parent, a bare name has parent
+/// `"."`, and a path with a trailing separator is trimmed before looking for the last one.
+pub fn parent_path(path: str) -> str {
+    let end = path.len()
+    while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
+    if end == 1 && path.byte(0) == '/' { return "/" }
+    let cut = end
+    while cut > 0 && path.byte(cut - 1) != '/' { cut -= 1 }
+    if cut == 0 { return "." }
+    if cut == 1 { return "/" }
+    let out = std.bytes.Bytes.new()
+    for i in 0..cut - 1 { out.push_byte(path.byte(i)) }
+    let text = out.to_str() ?? ""
+    if text.len() == 0 { "/" } else { text }
 }
 
 /// Parsed flags for the `becho` tool.
@@ -88,39 +127,64 @@ pub fn join_words(words: Vec<str>) -> str {
     out.to_str() ?? ""
 }
 
-/// Parses whole or fractional seconds as nanoseconds: `2`, `0.25`, `.5` and `1.5` are accepted.
-/// `None` for anything else — negative numbers, unit suffixes, more than nine fraction digits,
-/// a lone `.`, or a whole part above 2^63-1 nanoseconds.
+/// Nanoseconds in one whole unit of `suffix`: none or `s` is a second, then `ms`, `m`, `h` and
+/// `d`. `None` for any other suffix.
+pub fn unit_factor_ns(suffix: str) -> Option<u64> {
+    if suffix.len() == 0 { return .Some(1000000000u64) }
+    if suffix == "s" { return .Some(1000000000u64) }
+    if suffix == "ms" { return .Some(1000000u64) }
+    if suffix == "m" { return .Some(60000000000u64) }
+    if suffix == "h" { return .Some(3600000000000u64) }
+    if suffix == "d" { return .Some(86400000000000u64) }
+    .None
+}
+
+/// Parses a duration as nanoseconds: a non-negative decimal number with an optional unit suffix —
+/// none, `s`, `ms`, `m`, `h` or `d` — for example `2`, `0.25`, `.5`, `500ms`, `1.5m`, `2h`, `1d`.
+/// Up to nine fraction digits are read. `None` for anything else: negative numbers, unknown
+/// suffixes, a lone `.`, a number with no digits, or a value longer than 292 years.
 pub fn parse_duration_ns(text: str) -> Option<u64> {
     let t = text.trim()
     if t.len() == 0 { return .None }
-    let dot: u64 = t.len()
+    let digits_end = t.len()
     for i in 0..t.len() {
         let ch = t.byte(i)
+        if (ch >= '0' && ch <= '9') || ch == '.' { continue }
+        digits_end = i
+        break
+    }
+    if digits_end == 0 { return .None }
+    let number = t[0..digits_end].clone()
+    let suffix = t[digits_end..t.len()].clone()
+    let factor = unit_factor_ns(suffix) ?? return .None
+    let dot: u64 = number.len()
+    for i in 0..number.len() {
+        let ch = number.byte(i)
         if ch == '.' {
-            if dot != t.len() { return .None }
+            if dot != number.len() { return .None }
             dot = i
             continue
         }
         if ch < '0' || ch > '9' { return .None }
     }
-    let int_end: u64 = if dot == t.len() { t.len() } else { dot }
+    let int_end: u64 = if dot == number.len() { number.len() } else { dot }
     let whole: u64 = 0
     for i in 0..int_end {
-        whole = whole * 10u64 + (t.byte(i) - '0').to_u64()
-        if whole > 9223372036u64 { return .None }
+        whole = whole * 10u64 + (number.byte(i) - '0').to_u64()
+        if whole > 9223372036854775807u64 / factor { return .None }
     }
     let frac: u64 = 0
     let scale: u64 = 1
-    if dot < t.len() {
-        for i in dot + 1..t.len() {
+    if dot < number.len() {
+        for i in dot + 1..number.len() {
             if scale >= 1000000000u64 { return .None }
-            frac = frac * 10u64 + (t.byte(i) - '0').to_u64()
+            frac = frac * 10u64 + (number.byte(i) - '0').to_u64()
             scale = scale * 10u64
         }
         if scale == 1u64 { return .None }
     }
-    .Some(whole * 1000000000u64 + frac * (1000000000u64 / scale))
+    if int_end == 0 && dot == number.len() { return .None }
+    .Some(whole * factor + frac * (factor / scale))
 }
 
 /// Whether a directory entry name starts with a dot (a hidden file on Unix).
