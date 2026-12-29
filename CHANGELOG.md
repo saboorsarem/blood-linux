@@ -66,7 +66,7 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **Colour precedence:** `--color=never`/`--color=always` override the environment; `--color=auto`
   honours `NO_COLOR` (which wins), then `FORCE_COLOR` and `CLICOLOR_FORCE`, then whether stdout is
   a terminal.
-- **Tests:** 74 Blood tests and 202 shell integration checks, including a link loop, a 3 MB file
+- **Tests:** 74 Blood tests, 202 shell integration checks and 93 coreutils conformance checks, including a link loop, a 3 MB file
   compared byte for byte, permission-denied paths (skipped when run as root), inode and sort-key
   columns, colour precedence, measured fractional and `ms` sleeps, and every new tool's success
   and error paths (missing files, existing directories, non-empty directories, `-f`, `-i`, `-r`).

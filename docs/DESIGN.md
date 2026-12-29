@@ -157,7 +157,8 @@ of `bmkdir`, `brmdir`, `btouch`, `brm`, `bcp`, `bmv` — matches GNU coreutils w
 - **Shell integration tests** (`tests/integration.sh`, 202 assertions) run the compiled binary
   against a temporary directory to cover what only a real process shows: arguments, exit statuses,
   colours on a pipe, permission errors, symlinks, and the wall time of `bsleep`.
-- **Conformance tests** (`tests/conformance.sh`) compare against GNU coreutils as described above.
+- **Conformance tests** (`tests/conformance.sh`, 93 comparisons) run the same fixtures through GNU
+  coreutils as described above.
 
 ## Pure Blood and what would need FFI
 

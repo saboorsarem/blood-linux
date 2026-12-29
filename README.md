@@ -210,7 +210,8 @@ bash tests/integration.sh dist/blood-linux
 - **Coreutils conformance tests** in `tests/conformance.sh` run each tool beside its GNU
   counterpart (`bls`/`ls`, `bcat`/`cat`, `bwc`/`wc`, `bhead`/`head`, `btail`/`tail`, `becho`/`echo`,
   `bmkdir`/`mkdir`, `brmdir`/`rmdir`, `btouch`/`touch`, `brm`/`rm`, `bcp`/`cp`, `bmv`/`mv`,
-  `bdirname`/`dirname`, `bbasename`/`basename`) on the same fixtures and require the same output.
+  `bdirname`/`dirname`, `bbasename`/`basename`) on the same fixtures and require the same output —
+  93 comparisons in all.
   The places where the output differs on purpose are listed in
   [docs/DESIGN.md](docs/DESIGN.md#conformance-with-coreutils).
 
