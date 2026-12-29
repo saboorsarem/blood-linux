@@ -16,11 +16,8 @@ pub fn cmd_head(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let failed = false
     for i in 0..paths.len() {
         let name = paths[i].clone()
-        if headers {
-            if i > 0 { out("\n") }
-            out("==> ${source_label(name)} <==\n")
-        }
-        if !head_one(name, a.count, a.bytes, a.sign is .Drop) { failed = true }
+        let header = if headers { source_label(name) } else { "" }
+        if !head_one(name, a.count, a.bytes, a.sign is .Drop, header, i > 0) { failed = true }
     }
     if failed { 1u8 } else { 0u8 }
 }
@@ -40,11 +37,8 @@ pub fn cmd_tail(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let failed = false
     for i in 0..paths.len() {
         let name = paths[i].clone()
-        if headers {
-            if i > 0 { out("\n") }
-            out("==> ${source_label(name)} <==\n")
-        }
-        if !tail_one(name, a.count, a.bytes, a.sign is .From) { failed = true }
+        let header = if headers { source_label(name) } else { "" }
+        if !tail_one(name, a.count, a.bytes, a.sign is .From, header, i > 0) { failed = true }
     }
     if failed { 1u8 } else { 0u8 }
 }
@@ -68,15 +62,29 @@ priv fn is_stdin(name: str) -> bool {
     name.len() == 0 || name == "-"
 }
 
+/// Prints the `==> name <==` header a multi-file call puts before a source: nothing when `header`
+/// is empty, a blank line first when `blank` is set (every source but the first).
+priv fn show_header(header: str, blank: bool) needs { std.sys.Stdio } {
+    if header.len() == 0 { return }
+    if blank { out("\n") }
+    out("==> ${header} <==\n")
+}
+
 /// Prints the first `count` lines (or bytes) of one source: all of them when `plain` is false and
-/// the sign was `-N`, which drops the last `N`. `false` when a read or open failed.
-priv fn head_one(name: str, count: u64, bytes: bool, drop: bool) -> bool
+/// the sign was `-N`, which drops the last `N`. Prints `header` before the content, preceded by a
+/// blank line when `blank` is set, and only once the source opened — a missing file shows no
+/// header, as GNU `head` does not. `false` when a read or open failed.
+priv fn head_one(name: str, count: u64, bytes: bool, drop: bool, header: str, blank: bool) -> bool
     needs { std.sys.Fs, std.sys.Stdio } {
-    if is_stdin(name) { return head_stdin(count, bytes, drop) }
+    if is_stdin(name) {
+        show_header(header, blank)
+        return head_stdin(count, bytes, drop)
+    }
     let fd = std.sys.Fs.open(name, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
         err("bhead: cannot read '${name}'\n")
         return false
     } }
+    show_header(header, blank)
     let ok = true
     if drop {
         let lag = std.bytes.Bytes.new()
@@ -151,15 +159,20 @@ priv fn head_stdin(count: u64, bytes: bool, drop: bool) -> bool needs { std.sys.
 }
 
 /// Prints the last `count` lines (or bytes) of one source, or — when `from` is true, the `+N` sign —
-/// everything from line (or byte) `count` on. `false` when a read or open failed.
-priv fn tail_one(name: str, count: u64, bytes: bool, from: bool) -> bool
+/// everything from line (or byte) `count` on. `header` and `blank` work as in `head_one`: the
+/// header appears once the source opened, so a missing file shows none. `false` when a read or
+/// open failed.
+priv fn tail_one(name: str, count: u64, bytes: bool, from: bool, header: str, blank: bool) -> bool
     needs { std.sys.Fs, std.sys.Stdio } {
-    if is_stdin(name) { return tail_stdin(count, bytes, from) }
+    if is_stdin(name) {
+        show_header(header, blank)
+        return tail_stdin(count, bytes, from)
+    }
     let fd = std.sys.Fs.open(name, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
-        err("btail: cannot read '${name}'
-")
+        err("btail: cannot read '${name}'\n")
         return false
     } }
+    show_header(header, blank)
     let ok = true
     if from {
         let skip = posix_skip_lines(count, bytes)
@@ -167,8 +180,7 @@ priv fn tail_one(name: str, count: u64, bytes: bool, from: bool) -> bool
         loop {
             let chunk = std.bytes.Bytes.new()
             let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
-                err("btail: cannot read '${name}'
-")
+                err("btail: cannot read '${name}'\n")
                 ok = false
                 break
             } }
@@ -197,8 +209,7 @@ priv fn tail_one(name: str, count: u64, bytes: bool, from: bool) -> bool
         loop {
             let chunk = std.bytes.Bytes.new()
             let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
-                err("btail: cannot read '${name}'
-")
+                err("btail: cannot read '${name}'\n")
                 ok = false
                 break
             } }

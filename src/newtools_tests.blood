@@ -385,7 +385,7 @@ test "bhead and btail print a header per file when given several" {
         assert std.sys.Stdio.Capture.stdout_text()? == "1\n"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_head(["-n", "1", "/one.txt", "/missing"]) == 1u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "==> /one.txt <==\n1\n\n==> /missing <==\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == "==> /one.txt <==\n1\n"
         assert std.sys.Stdio.Capture.stderr_text()? == "bhead: cannot read '/missing'\n"
     }
 }

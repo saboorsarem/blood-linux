@@ -122,8 +122,10 @@ printf 'new
 ' > mv-n-src.txt
 printf 'old
 ' > mv-n-dst.txt
-status_is "bmv -n on an existing destination" "$(status_of mv -n mv-n-src.txt mv-n-dst.txt)" "$(status_of "$BIN" bmv -n mv-n-src.txt mv-n-dst.txt)"
+# coreutils versions differ on the status of `mv -n`, so only the outcome is compared here.
+"$BIN" bmv -n mv-n-src.txt mv-n-dst.txt >/dev/null 2>&1
 same "bmv -n leaves the destination" "$(cat mv-n-dst.txt)" "old"
+same "bmv -n leaves the source" "$(cat mv-n-src.txt)" "new"
 printf 'n
 ' | "$BIN" bmv -i mv-n-src.txt mv-n-dst.txt >/dev/null 2>&1
 printf 'n
