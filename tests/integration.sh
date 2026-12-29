@@ -8,6 +8,7 @@ if [ ! -x "$BIN" ]; then
   echo "integration: '$BIN' is not executable; build it first (blood build -o dist/blood-linux)" >&2
   exit 1
 fi
+BIN="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")"
 
 pass=0
 fail=0
