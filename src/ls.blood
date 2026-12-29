@@ -33,7 +33,8 @@ priv fn visit_path(path: str, opts: LsArgs, header: bool) -> bool
         if header { out("${path}:\n") }
         return list_dir(path, opts)
     }
-    out("${format_line(with_link_target(path, st, path), st, opts)}\n")
+    let label = if opts.long { with_link_target(path, st, path) } else { path.clone() }
+    out("${format_line(label, st, opts)}\n")
     true
 }
 
@@ -57,7 +58,8 @@ priv fn list_dir(path: str, opts: LsArgs) -> bool needs { std.sys.Fs, std.sys.St
             failed = true
             continue
         } }
-        out("${format_line(with_link_target(name, st, full), st, opts)}\n")
+        let label = if opts.long { with_link_target(name, st, full) } else { name.clone() }
+        out("${format_line(label, st, opts)}\n")
         if opts.recursive && st.kind is .Dir { subdirs.push(full.clone()) }
     }
     for d in subdirs {
@@ -76,11 +78,13 @@ pub fn color_enabled(mode: std.sys.ColorMode) -> bool needs { std.sys.Env, std.s
     std.sys.Stdio.is_tty(1i32)
 }
 
-/// Whether `path` resolves to something that exists, following symbolic links. A dangling link
-/// answers `false`.
+/// Whether `path` leads to something that exists after following symbolic links. A dangling
+/// link, or a link loop, answers `false`: `resolve` folds a missing tail instead of failing, so
+/// the resolved path is tested with `exists`.
 pub fn resolves(path: str) -> bool needs { std.sys.Fs } {
     let r = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => return false }
-    r.len() > 0
+    if r.len() == 0 { return false }
+    std.sys.Fs.exists(r) catch { std.sys.IoError { .. } => false }
 }
 
 /// The target of a symbolic link, `None` when the link cannot be read.

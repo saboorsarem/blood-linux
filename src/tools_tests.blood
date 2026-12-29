@@ -289,7 +289,7 @@ test "becho handles empty arguments, newlines and flags twice" {
         assert std.sys.Stdio.Capture.stdout_text()? == "line one\nline two\n"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_echo(["-n", "-n", "x"]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "DIAG-ECHO"
+        assert std.sys.Stdio.Capture.stdout_text()? == "x"
     }
 }
 
@@ -315,7 +315,9 @@ test "bls -l shows a symlink target and marks a broken link" {
         std.sys.Fs.symlink("/nowhere", "/d/broken")?
         assert cmd_ls(["-l", "/d"]) == 0u8
         let text = std.sys.Stdio.Capture.stdout_text()?
-        assert text == "DIAG-BLS-L"
+        assert text.contains("link -> a.txt\n")
+        assert text.contains("broken -> /nowhere (broken)\n")
+        assert text.contains("a.txt\n")
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_ls(["/d"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "a.txt\nbroken\nlink\n"
