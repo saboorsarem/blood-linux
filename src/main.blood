@@ -89,6 +89,10 @@ pub fn tool_usage(tool: str) -> str {
     if tool == "brmdir" { return "usage: blood-linux brmdir <directory>...\n" }
     if tool == "btouch" { return "usage: blood-linux btouch <file>...\n" }
     if tool == "brm" { return "usage: blood-linux brm [-f] [-i] [-r] <path>...\n" }
+    if tool == "bcp" { return "usage: blood-linux bcp [-r] <source> <destination>\n" }
+    if tool == "bmv" { return "usage: blood-linux bmv <source> <destination>\n" }
+    if tool == "bdirname" { return "usage: blood-linux bdirname <path>...\n" }
+    if tool == "bbasename" { return "usage: blood-linux bbasename <path>...\n" }
     if tool == "benv" { return "usage: blood-linux benv [name...]   (exits 1 when a named variable is unset)\n" }
     if tool == "buname" { return "usage: blood-linux buname [-snrvm] [-a]\n" }
     if tool == "bsleep" { return "usage: blood-linux bsleep <number>[ms|s|m|h|d]\n" }
@@ -142,6 +146,18 @@ pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
     if tool == "brm" {
         out("  -f  ignore missing paths   -i  ask first   -r  remove directory trees\n")
     }
+    if tool == "bcp" {
+        out("  -r  copy a directory tree; symlinks are not followed\n")
+    }
+    if tool == "bmv" {
+        out("  renames in one step; a destination directory receives the source\n")
+    }
+    if tool == "bdirname" {
+        out("  a/b gives a, a bare name gives ., /a gives /\n")
+    }
+    if tool == "bbasename" {
+        out("  the last component; a trailing slash is ignored\n")
+    }
     if tool == "benv" {
         out("  with no name: every variable, sorted; with names: only those set\n")
     }
@@ -171,6 +187,10 @@ pub fn print_help() needs { std.sys.Stdio } {
     out("  brmdir <dir>...                  remove empty directories\n")
     out("  btouch <file>...                 create a file or bump its times\n")
     out("  brm [-fir] <path>...             remove files\n")
+    out("  bcp [-r] <src> <dst>             copy a file or tree\n")
+    out("  bmv <src> <dst>                  rename a file or directory\n")
+    out("  bdirname <path>...               directory part of a path\n")
+    out("  bbasename <path>...              last component of a path\n")
     out("  benv [name...]                   environment variables\n")
     out("  buname [-snrvm]                  kernel and machine information\n")
     out("  bsleep <duration>                pause, e.g. 2, 0.25, 500ms\n")

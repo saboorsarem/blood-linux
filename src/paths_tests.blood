@@ -39,6 +39,7 @@ test "bdirname and bbasename without an operand exit 2" {
     provide { std.sys.Stdio.Capture } {
         assert cmd_dirname([]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bdirname <path>...\n"
+        std.sys.Stdio.Capture.clear_stderr()
         assert cmd_basename([]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bbasename <path>...\n"
     }
@@ -51,7 +52,8 @@ test "bcp copies a file and bmv renames it" {
         assert std.sys.Fs.read_text("/to.txt")? == "hello\n"
         assert cmd_cp(["/from.txt", "/to.txt"]) == 0u8
         assert cmd_mv(["/to.txt", "/moved.txt"]) == 0u8
-        assert cmd_cp(["/moved.txt", "/nope.txt"]) == 1u8
+        assert cmd_cp(["/moved.txt", "/nope.txt"]) == 0u8
+        assert std.sys.Fs.read_text("/nope.txt")? == "hello\n"
         assert std.sys.Fs.read_text("/moved.txt")? == "hello\n"
     }
 }
@@ -60,6 +62,7 @@ test "bcp and bmv refuse a missing source and a bad flag" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         assert cmd_cp(["/gone", "/x"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bcp: cannot copy '/gone': no such file or directory\n"
+        std.sys.Stdio.Capture.clear_stderr()
         assert cmd_mv(["/gone", "/x"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bmv: cannot move '/gone': no such file or directory\n"
         assert cmd_cp(["-q", "/a", "/b"]) == 2u8
