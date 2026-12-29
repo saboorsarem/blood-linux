@@ -14,10 +14,17 @@ One binary, one subcommand per tool. `blood-linux <tool> --help` prints that too
 
 | Command | What it does |
 | --- | --- |
-| `blood-linux bls [-l] [-a] [-h] [-i] [-R] [-t\|-S\|-r] [--color] [path...]` | list a directory: details, dot files, human sizes, inodes, recursion, sort keys, colour |
+| `blood-linux bls [-l] [-a] [-h] [-i] [-d] [-F] [-R] [-t\|-S\|-r] [--color] [path...]` | list a directory: details, dot files, human sizes, inodes, name a directory itself, classify marks, recursion, sort keys, colour |
 | `blood-linux bcat [file...]` | stream files to standard output, or copy standard input when no file is named (`-` also reads standard input) |
 | `blood-linux becho [-n] [text...]` | print arguments joined by spaces, `-n` omits the newline |
 | `blood-linux bstat <file...>` | kind, size, mode, inode, links, device, mtime and ctime |
+| `blood-linux bwc [-l] [-w] [-c] [file...]` | count lines, words and bytes (standard input when no file is named) |
+| `blood-linux bhead [-n N] [file]` | print the first N lines (default 10), or of standard input |
+| `blood-linux btail [-n N] [file]` | print the last N lines (default 10), or of standard input |
+| `blood-linux bmkdir [-p] <directory>...` | create directories; `-p` makes missing parents and accepts an existing directory |
+| `blood-linux brmdir <directory>...` | remove empty directories |
+| `blood-linux btouch <file>...` | create an empty file, or set an existing file's times to now |
+| `blood-linux brm [-f] [-i] [-r] <path>...` | remove files; `-f` ignores missing paths, `-i` asks first, `-r` removes trees |
 | `blood-linux benv [name...]` | environment as sorted `NAME=VALUE` lines, optionally narrowed to names |
 | `blood-linux buname [-snrvm] [-a]` | kernel name, host, release, version and machine |
 | `blood-linux bsleep <duration>` | pause for seconds (`2`, `0.25`) or with a unit (`500ms`, `1.5s`, `2m`, `1h`, `1d`) |
@@ -52,6 +59,17 @@ echo hi | blood-linux bcat - a.txt    # the dash stands for standard input
 blood-linux becho hello world
 blood-linux becho -n "no newline"
 
+# count, slice and manage files
+blood-linux bwc notes.txt             # lines, words, bytes
+blood-linux bwc -l src/*.blood
+printf 'a\nb\nc\n' | blood-linux bwc -l
+blood-linux bhead -n 5 README.md
+blood-linux btail -n 20 /var/log/syslog
+blood-linux bmkdir -p build/out
+blood-linux brmdir build/out
+blood-linux btouch stamp.txt          # create, or bump mtime
+blood-linux brm old.log               # -f skips missing, -i asks, -r removes trees
+
 # inspect a file
 blood-linux bstat README.md
 
@@ -81,6 +99,8 @@ blood-linux bfalse; echo $?           # 1
 | `-l`, `--long` | mode, size, mtime and name; symlinks gain ` -> target` |
 | `-a`, `--all` | include dot files plus `.` and `..` (and descend into dot directories with `-R`) |
 | `-i`, `--inode` | print the inode number as the first column of `-l` |
+| `-d`, `--directory` | name a directory itself instead of listing its contents (`bls -d /etc` prints `/etc`) |
+| `-F`, `--classify` | append `/` to directories, `@` to symlinks and `*` to executable files |
 | `-t` | sort by modification time, newest first |
 | `-S` | sort by size, largest first |
 | `-r`, `--reverse` | reverse the order |
@@ -117,12 +137,16 @@ Every failure is one line on standard error: `tool: reason 'path'`.
 
 | Situation | Message | Exit |
 | --- | --- | --- |
-| missing file for `bcat` | `bcat: cannot read 'notes.txt'` | 1 |
+| missing file for `bcat`, `bwc`, `bhead`, `btail` | `bcat: cannot read 'notes.txt'`, `bwc: cannot read 'notes.txt'` | 1 |
 | unreadable file or directory | `bcat: cannot read '/root/secret'`, `bls: cannot read '/root/closed'` | 1 |
 | missing path for `bls` or `bstat` | `bls: cannot access 'nope'`, `bstat: cannot stat 'nope'` | 1 |
+| `bmkdir` on an existing path | `bmkdir: cannot create directory 'build'` | 1 |
+| `brmdir` on a file or full directory | `brmdir: not a directory 'notes.txt'`, `brmdir: cannot remove 'build'` | 1 |
+| `btouch` in a missing directory | `btouch: cannot touch 'no/such/f.txt'` | 1 |
+| `brm` on a missing path or a directory | `brm: cannot remove 'gone.txt': no such file or directory`, `brm: cannot remove 'build': is a directory` | 1 |
 | unknown tool | `blood-linux: unknown tool 'bnope' (try 'blood-linux --help')` | 2 |
 | bad duration | `bsleep: 'soon': not a number of seconds` | 2 |
-| missing operand | `usage: blood-linux bstat <file>...` | 2 |
+| missing operand or bad flag | `usage: blood-linux bstat <file>...`, `usage: blood-linux bhead [-n N] [file]` | 2 |
 
 ### Exit codes
 
@@ -184,8 +208,12 @@ native Linux x86_64 build and the integration tests on `ubuntu-latest`.
 - One binary with subcommands only: Blood packages have one entry point.
 - `bsleep` takes a decimal number with an optional `ms`, `s`, `m`, `h` or `d` unit and up to nine
   fraction digits; an interrupted sleep is not reported.
-- `bls` has no block columns (`-s`), no `-d`/`-F`, and does not descend into a symlinked
-  directory; symlink targets appear only in `-l`.
+- `bls` has no block column (`-s`), and `-F` marks fifos and sockets with nothing because
+  `std.sys.FileKind` folds both into `Other`; `-R` does not descend into a symlinked directory.
+- `bwc` counts `\n` bytes as lines, like `wc`; `bhead`/`btail` read one file (or standard input)
+  into memory at a time and take no `-c` byte mode.
+- `brm -i` reads its answer a byte at a time from standard input; an input that ends before an
+  answer is treated as "no".
 - Colour precedence for `--color=auto`: `NO_COLOR` set and non-empty disables colour and wins over
   `FORCE_COLOR` and `CLICOLOR_FORCE`; either of those set to anything but `0` enables colour; then
   stdout must be a terminal. `--color=never` and `--color=always` override both variables.

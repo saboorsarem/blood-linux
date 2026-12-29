@@ -66,18 +66,18 @@ Windows console. *What would unblock it:* offering `std.sys.ColorMode.is_enabled
 ## BLOCKED — `bls` extras
 
 Implemented: `-l` (symlink targets, `(broken)` marks), `-a` (dot files plus `.` and `..`), `-h`,
-`-i`, `-R` (loop-safe), `-t`, `-S`, `-r`, `--sort=`, `--reverse`, `--color`, `--` and multiple
-paths. Not implemented:
+`-i`, `-d`, `-F`, `-R` (loop-safe), `-t`, `-S`, `-r`, `--sort=`, `--reverse`, `--color`, `--` and
+multiple paths. Not implemented:
 
 - the block column (`-s`) and owner/group columns (`-o`, `-g`) — `std.sys.Stat` carries no block
   count and no `uid`/`gid`;
-- `-d` (list a directory itself), `-F`/`--classify` marks;
+- `-F` marks for fifos (`|`) and sockets (`=`) — `std.sys.FileKind` reports both as `Other`;
 - recursive descent into a symlinked directory: `-R` lists the link and stops. This is the
   safety choice, and the link target's identity would need the `(dev, inode)` pair
   `std.sys.Stat.file_id` returns.
 
-*What would unblock it:* the `-d` and `-F` forms are pure Blood on the current entry read;
-`-s`/`-o`/`-g` need `std.sys.Stat` to carry blocks and ownership.
+*What would unblock it:* `-s`/`-o`/`-g` need `std.sys.Stat` to carry blocks and ownership, and
+the fifo/socket marks need finer `std.sys.FileKind` variants.
 
 ## BLOCKED — `bsleep` cannot report an interrupted sleep
 
@@ -90,6 +90,39 @@ forms (`1h30m`), a lone `.`, or a value longer than 292 years.
 `std.sys.Clock` does not report whether the sleep was interrupted, so the exit code cannot
 distinguish a completed sleep from an interrupted one. *What would unblock it:* a
 `std.time.sleep` that returns the remaining duration, or an `EINTR` indication.
+
+## BLOCKED — `bls -s` (blocks) and `-F` marks for fifos and sockets
+
+`std.sys.Stat` carries no block count or block size, so `ls -s` is not offered. `std.sys.FileKind`
+is `File | Dir | Symlink | Other`, so `-F` can mark directories (`/`), symlinks (`@`) and
+executable files (`*`), but a fifo (`|`) or a socket (`=`) cannot be told from any other `Other`.
+
+*What would unblock it:* a block count field on `std.sys.Stat`, and `Fifo`/`Socket` variants (or a
+`statx` mode-type helper) in `std.sys.FileKind`.
+
+## Added in this pass
+
+Seven more tools, same dispatch model, same `tool: reason 'path'` errors and 0/1/2 exit codes:
+
+- **`bwc [-l] [-w] [-c] [file...]`** — lines (`
+` bytes), word runs and byte counts, per file
+  and with a `total` line for several; standard input when no file or `-` is named. Files stream
+  through `std.sys.Fs.read_some` chunk by chunk and a word split across two chunks still counts
+  once.
+- **`bhead [-n N] [file]` / `btail [-n N] [file]`** — first or last N lines (default 10) by byte
+  offsets (`head_cut`, `tail_start`), so the bytes are copied unchanged. One file or standard
+  input; the whole source is read into memory, and there is no `-c` byte mode.
+- **`bmkdir [-p] <dir>...`** — `std.sys.Fs.create_dir_mode` (0755, masked by umask) or
+  `make_dir_all` with `-p`.
+- **`brmdir <dir>...`** — `std.sys.Fs.remove` after an `lstat` check that the path is a directory,
+  so a file is refused and a non-empty directory fails the way the kernel refuses it.
+- **`btouch <file>...`** — creates an empty file (`open` with `ReadWriteCreate`), or sets an
+  existing path's times with `std.sys.Fs.set_times(path, .Now, .Now)`.
+- **`brm [-f] [-i] [-r] <path>...`** — `std.sys.Fs.remove`, or `remove_tree` with `-r`; `-f`
+  skips missing paths; `-i` prompts on standard error and reads one byte at a time from standard
+  input so several prompts see successive lines.
+- **`bls -d` and `-F`** — `-d` names the operand itself (`name_self`), `-F` appends `/`, `@` or
+  `*` (`classify_mark`, `classify`) before any ` -> target` suffix.
 
 ## Closed in this pass
 

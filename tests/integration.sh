@@ -465,7 +465,7 @@ check "bls -d names a directory itself" "$work/dir" "$("$BIN" bls -d "$work/dir"
 classify_out=$("$BIN" bls -F "$work/links")
 contains "bls -F marks directories" "sub/" "$classify_out"
 contains "bls -F marks symlinks" "link@" "$classify_out"
-check "bls -Fl shows a marked link with its target" "link@ -> a.txt" "$("$BIN" bls -Fl "$work/links" | grep 'link@' | awk '{print $4, $5, $6}')"
+check "bls -Fl shows a marked link with its target" "link@ -> a.txt" "$("$BIN" bls -Fl "$work/links" | awk '$4 == "link@" {print $4, $5, $6}')"
 check "bls -Fd marks the directory itself" "$work/dir/" "$("$BIN" bls -Fd "$work/dir")"
 
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
