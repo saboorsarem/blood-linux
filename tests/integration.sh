@@ -99,7 +99,7 @@ check_status "bfalse exits 1" 1 "$status_false"
 check "bcat prints a file" "alpha" "$("$BIN" bcat "$work/dir/a.txt")"
 check "bcat prints several files" "alphabeta" "$("$BIN" bcat "$work/dir/a.txt" "$work/dir/b.txt" | tr -d '\n')"
 check "bcat copies standard input with no file" "piped" "$(printf 'piped\n' | "$BIN" bcat)"
-check "bcat copies standard input through a dash" "ab" "$(printf 'b' | "$BIN" bcat "$work/dir/a.txt" - | tr -d '\n')"
+check "bcat copies standard input through a dash" "alphab" "$(printf 'b' | "$BIN" bcat "$work/dir/a.txt" - | tr -d '\n')"
 check "bcat with empty standard input prints nothing" "" "$(printf '' | "$BIN" bcat)"
 
 set +e
@@ -110,15 +110,16 @@ check_status "bcat missing file exits 1" 1 "$status"
 check "bcat missing file message" "bcat: $work/missing.txt: cannot read" "$(cat "$work/err.txt")"
 
 if [ "$(id -u)" != "0" ]; then
-  printf 'secret\n' > "$work/dir/locked.txt"
-  chmod 000 "$work/dir/locked.txt"
+  mkdir -p "$work/perm"
+  printf 'secret\n' > "$work/perm/locked.txt"
+  chmod 000 "$work/perm/locked.txt"
   set +e
-  "$BIN" bcat "$work/dir/locked.txt" >/dev/null 2>"$work/err.txt"
+  "$BIN" bcat "$work/perm/locked.txt" >/dev/null 2>"$work/err.txt"
   status=$?
   set -e
-  chmod 644 "$work/dir/locked.txt"
+  chmod 644 "$work/perm/locked.txt"
   check_status "bcat permission denied exits 1" 1 "$status"
-  check "bcat permission denied message" "bcat: $work/dir/locked.txt: cannot read" "$(cat "$work/err.txt")"
+  check "bcat permission denied message" "bcat: $work/perm/locked.txt: cannot read" "$(cat "$work/err.txt")"
 fi
 
 # --- bls ---------------------------------------------------------------------
