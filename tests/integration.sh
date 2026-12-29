@@ -373,7 +373,7 @@ set +e
 status=$?
 set -e
 check_status "bhead rejects an unknown flag" 2 "$status"
-check "bhead usage message" "usage: blood-linux bhead [-n N] [file]" "$(cat "$work/err.txt")"
+check "bhead usage message" "usage: blood-linux bhead [-n N] [-c N] [file]" "$(cat "$work/err.txt")"
 set +e
 "$BIN" btail "$work/missing.txt" >/dev/null 2>"$work/err.txt"
 status=$?
