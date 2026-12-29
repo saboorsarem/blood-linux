@@ -4,11 +4,18 @@ namespace blinux
 pub struct LsArgs {
     pub long: bool = false
     pub all: bool = false
+    pub human: bool = false
+    pub recursive: bool = false
+    /// The requested colour policy; `paint` is whether it applies to standard output.
+    pub color: std.sys.ColorMode = std.sys.ColorMode.Never
+    pub paint: bool = false
     pub paths: Vec<str> = []
 }
 
-/// Parses `bls` arguments: `-l`, `-a`, combined short flags such as `-la`, the long forms
-/// `--long` and `--all`, `--` to end flags, and any number of paths.
+/// Parses `bls` arguments: `-l` long, `-a` all, `-h` human sizes, `-R` recursive, combined short
+/// flags such as `-la`, the long forms `--long`, `--all`, `--human-readable`, `--recursive`,
+/// `--color` / `--color=always|never|auto`, `--` to end flags, and any number of paths. Unknown
+/// flags are ignored.
 pub fn parse_ls_args(args: [str]) -> LsArgs {
     let r = LsArgs {}
     let end_flags = false
@@ -17,14 +24,20 @@ pub fn parse_ls_args(args: [str]) -> LsArgs {
         if !end_flags && a.starts_with("--") {
             let name = a[2..a.len()].clone()
             if name == "all" { r.all = true }
-            if name == "long" { r.long = true }
+            else if name == "long" { r.long = true }
+            else if name == "human-readable" || name == "human" { r.human = true }
+            else if name == "recursive" { r.recursive = true }
+            else if name == "color" { r.color = .Always }
+            else if name.starts_with("color=") { r.color = parse_color_mode(name[6..name.len()].clone()) }
             continue
         }
         if !end_flags && a.starts_with("-") && a.len() > 1 {
             for i in 1..a.len() {
                 let ch = a.byte(i)
                 if ch == 'l' { r.long = true }
-                if ch == 'a' { r.all = true }
+                else if ch == 'a' { r.all = true }
+                else if ch == 'h' { r.human = true }
+                else if ch == 'R' { r.recursive = true }
             }
             continue
         }
@@ -33,13 +46,27 @@ pub fn parse_ls_args(args: [str]) -> LsArgs {
     r
 }
 
+/// Parses a colour policy word; anything unrecognised is `Never`, so output stays plain.
+pub fn parse_color_mode(text: str) -> std.sys.ColorMode {
+    if text == "always" { return .Always }
+    if text == "auto" { return .Auto }
+    .Never
+}
+
+/// The path of `name` inside `dir`, avoiding a doubled separator.
+pub fn join_path(dir: str, name: str) -> str {
+    if dir == "." { return name.clone() }
+    if dir.ends_with("/") { return "${dir}${name}" }
+    "${dir}/${name}"
+}
+
 /// Parsed flags for the `becho` tool.
 pub struct EchoArgs {
     pub newline: bool = true
     pub text: Vec<str> = []
 }
 
-/// Parses `becho` arguments; `-n` suppresses the trailing newline.
+/// Parses `becho` arguments; `-n` suppresses the trailing newline, `--` ends flags.
 pub fn parse_echo_args(args: [str]) -> EchoArgs {
     let r = EchoArgs {}
     let end_flags = false
@@ -61,17 +88,39 @@ pub fn join_words(words: Vec<str>) -> str {
     out.to_str() ?? ""
 }
 
-/// Parses a whole, non-negative number of seconds; `None` for anything else.
-pub fn parse_seconds(text: str) -> Option<u64> {
+/// Parses whole or fractional seconds as nanoseconds: `2`, `0.25`, `.5` and `1.5` are accepted.
+/// `None` for anything else — negative numbers, unit suffixes, more than nine fraction digits,
+/// a lone `.`, or a whole part above 2^63-1 nanoseconds.
+pub fn parse_duration_ns(text: str) -> Option<u64> {
     let t = text.trim()
-    if t.is_empty() { return .None }
-    let value: u64 = 0
+    if t.len() == 0 { return .None }
+    let dot: u64 = t.len()
     for i in 0..t.len() {
         let ch = t.byte(i)
+        if ch == '.' {
+            if dot != t.len() { return .None }
+            dot = i
+            continue
+        }
         if ch < '0' || ch > '9' { return .None }
-        value = value * 10u64 + (ch - '0').to_u64()
     }
-    .Some(value)
+    let int_end: u64 = if dot == t.len() { t.len() } else { dot }
+    let whole: u64 = 0
+    for i in 0..int_end {
+        whole = whole * 10u64 + (t.byte(i) - '0').to_u64()
+        if whole > 9223372036u64 { return .None }
+    }
+    let frac: u64 = 0
+    let scale: u64 = 1
+    if dot < t.len() {
+        for i in dot + 1..t.len() {
+            if scale >= 1000000000u64 { return .None }
+            frac = frac * 10u64 + (t.byte(i) - '0').to_u64()
+            scale = scale * 10u64
+        }
+        if scale == 1u64 { return .None }
+    }
+    .Some(whole * 1000000000u64 + frac * (1000000000u64 / scale))
 }
 
 /// Whether a directory entry name starts with a dot (a hidden file on Unix).

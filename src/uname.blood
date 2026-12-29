@@ -1,12 +1,15 @@
 namespace blinux
 
 /// `buname` — print the kernel name, host, release, version and machine.
-/// On Linux this reads the same strings `uname(2)` returns, through `/proc/sys/kernel`
-/// and `/proc/sys/kernel/osrelease`, so it needs no foreign call.
-pub fn cmd_uname(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+///
+/// Blood 0.0.26 offers `uname(2)` only as the raw extern service `std.os.UnameSys`, which a
+/// package may provide only with the `.Ffi` capability this repository does not take. So the
+/// host name comes from `std.sys.Env.hostname()` (std's own `uname` binding) and the remaining
+/// fields from `/proc/sys/kernel/*`; the machine name is the CPU the binary runs on.
+pub fn cmd_uname(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let parts: Vec<str> = []
     if uname_wants(args, 's') { parts.push(kernel_info("ostype", "Linux")) }
-    if uname_wants(args, 'n') { parts.push(kernel_info("hostname", "unknown")) }
+    if uname_wants(args, 'n') { parts.push(host_name()) }
     if uname_wants(args, 'r') { parts.push(kernel_info("osrelease", "unknown")) }
     if uname_wants(args, 'v') { parts.push(kernel_info("version", "unknown")) }
     if uname_wants(args, 'm') { parts.push(host_machine()) }
@@ -14,9 +17,24 @@ pub fn cmd_uname(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     0u8
 }
 
+/// The host name: `std.sys.Env.hostname()` when the service answers, else
+/// `/proc/sys/kernel/hostname`, else `unknown`.
+pub fn host_name() -> str needs { std.sys.Env, std.sys.Fs } {
+    match hostname_opt() {
+        .Some(name) => name.clone(),
+        .None => kernel_info("hostname", "unknown"),
+    }
+}
+
+/// The host name from the environment service, `None` when the service has none to give.
+pub fn hostname_opt() -> Option<str> needs { std.sys.Env } {
+    let name = std.sys.Env.hostname() catch { std.sys.IoError { .. } => return .None }
+    if name.len() == 0 { return .None }
+    .Some(name)
+}
+
 /// Reads one line from `/proc/sys/kernel/<name>`; `fallback` when it cannot be read.
-pub fn kernel_info(name: str, fallback: str) -> str
-    needs { std.sys.Fs } {
+pub fn kernel_info(name: str, fallback: str) -> str needs { std.sys.Fs } {
     let path = "/proc/sys/kernel/${name}"
     let raw = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return fallback.clone() }
     let text = std.text.from_utf8_lossy(raw.view_of())
@@ -24,7 +42,7 @@ pub fn kernel_info(name: str, fallback: str) -> str
     if t.is_empty() { fallback.clone() } else { t.clone() }
 }
 
-/// The machine name, in `uname`'s spelling for the CPU the binary runs on.
+/// The machine name for the CPU the binary runs on, in `uname`'s spelling.
 pub fn host_machine() -> str {
     let arch = std.os.host_cpu()
     if arch is .Aarch64 { return "aarch64" }

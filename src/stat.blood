@@ -1,6 +1,6 @@
 namespace blinux
 
-/// `bstat` — print size, type, mode and modification time of a file.
+/// `bstat` — print kind, size, mode, identity and times of a file.
 pub fn cmd_stat(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if args.len() == 0 {
         err("usage: blood-linux bstat <file>...\n")
@@ -8,20 +8,31 @@ pub fn cmd_stat(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
     let failed = false
     for i in 0..args.len() {
+        if i > 0 { out("\n") }
         let path = args[i].clone()
         let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => {
             err("bstat: ${path}: cannot stat\n")
             failed = true
             continue
         } }
-        let kind = stat_kind_name(st.kind)
-        out("file: ${path}\n")
-        out("kind: ${kind}\n")
-        out("size: ${st.len}\n")
-        out("mode: ${stat_mode_octal(st.mode)} (${mode_string(st.mode)})\n")
-        out("mtime: ${std.time.format_rfc3339(st.modified)}\n")
+        for line in stat_lines(path, st) { out("${line}\n") }
     }
     if failed { 1u8 } else { 0u8 }
+}
+
+/// The `key: value` lines `bstat` prints for one path.
+pub fn stat_lines(path: str, st: std.sys.Stat) -> Vec<str> {
+    let lines: Vec<str> = []
+    lines.push("file: ${path}")
+    lines.push("kind: ${stat_kind_name(st.kind)}")
+    lines.push("size: ${st.len}")
+    lines.push("mode: ${stat_mode_octal(st.mode)} (${mode_string(st.mode)})")
+    lines.push("inode: ${st.inode}")
+    lines.push("links: ${st.nlink}")
+    lines.push("device: ${st.dev}")
+    lines.push("mtime: ${std.time.format_rfc3339(st.modified)}")
+    lines.push("ctime: ${std.time.format_rfc3339(st.changed)}")
+    lines
 }
 
 /// A short word for the file kind.

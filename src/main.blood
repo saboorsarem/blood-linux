@@ -11,8 +11,12 @@ pub fn main() -> u8 {
 /// Version reported by `--version`.
 pub const VERSION: str = "0.1.0"
 
+/// The tools this build carries, in help order.
+pub const TOOLS: [str; 9] = ["bls", "bcat", "becho", "bstat", "benv", "buname", "bsleep", "btrue", "bfalse"]
+
 /// Dispatches the arguments after the program name: `args[0]` is the tool.
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+pub fn run(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
     if args.len() == 0 { print_help(); return 0u8 }
     let tool = args[0].clone()
     let rest: Vec<str> = []
@@ -20,9 +24,14 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio,
     dispatch(tool, rest)
 }
 
-/// Runs one named tool with its own arguments.
+/// Runs one named tool with its own arguments; `--help` after the tool name prints that tool's
+/// usage instead.
 pub fn dispatch(tool: str, rest: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    if rest.len() > 0 && rest[0] == "--help" && is_tool(tool) {
+        print_tool_help(tool)
+        return 0u8
+    }
     if tool == "bls" { return cmd_ls(rest) }
     if tool == "bcat" { return cmd_cat(rest) }
     if tool == "becho" { return cmd_echo(rest) }
@@ -44,22 +53,76 @@ pub fn dispatch(tool: str, rest: Vec<str>) -> u8
     2u8
 }
 
-/// The usage text listed by `--help` and with no arguments.
+/// True when `name` is one of the tools this binary carries.
+pub fn is_tool(name: str) -> bool {
+    for i in 0..TOOLS.len {
+        if name == TOOLS[i] { return true }
+    }
+    false
+}
+
+/// The one-line usage text for a tool, printed by `blood-linux <tool> --help`.
+pub fn tool_usage(tool: str) -> str {
+    if tool == "bls" { return "usage: blood-linux bls [-l] [-a] [-h] [-R] [--color[=auto|never|always]] [path...]\n" }
+    if tool == "bcat" { return "usage: blood-linux bcat [file...]   (no file reads standard input)\n" }
+    if tool == "becho" { return "usage: blood-linux becho [-n] [text...]\n" }
+    if tool == "bstat" { return "usage: blood-linux bstat <file...>\n" }
+    if tool == "benv" { return "usage: blood-linux benv [name...]   (exits 1 when a named variable is unset)\n" }
+    if tool == "buname" { return "usage: blood-linux buname [-snrvm] [-a]\n" }
+    if tool == "bsleep" { return "usage: blood-linux bsleep <seconds>[.<fraction>]\n" }
+    if tool == "btrue" { return "usage: blood-linux btrue   (exit 0)\n" }
+    if tool == "bfalse" { return "usage: blood-linux bfalse   (exit 1)\n" }
+    "usage: blood-linux <tool> [args...]\n"
+}
+
+/// Prints the usage of one tool: its usage line and the one-line note when it has one.
+pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
+    out(tool_usage(tool))
+    if tool == "bls" {
+        out("  -l  long form: mode, size, mtime\n")
+        out("  -a  include dot files\n")
+        out("  -h  human-readable sizes with -l\n")
+        out("  -R  recurse into subdirectories\n")
+        out("  --color  ANSI colours (--color=auto only on a terminal)\n")
+    }
+    if tool == "bcat" {
+        out("  reads each file in order and writes it to standard output\n")
+    }
+    if tool == "becho" {
+        out("  -n  do not print the trailing newline\n")
+        out("  arguments are printed verbatim; the shell expands variables\n")
+    }
+    if tool == "bstat" {
+        out("  prints file, kind, size, mode, inode, links, device, ctime and mtime\n")
+    }
+    if tool == "benv" {
+        out("  with no name: every variable, sorted; with names: only those set\n")
+    }
+    if tool == "buname" {
+        out("  -s kernel name  -n host  -r release  -v version  -m machine  -a all\n")
+    }
+    if tool == "bsleep" {
+        out("  whole or fractional seconds, for example 2 or 0.25\n")
+    }
+}
+
+/// The overall usage text listed by `--help` and with no arguments.
 pub fn print_help() needs { std.sys.Stdio } {
     out("blood-linux ${VERSION} — pure-Blood Linux userspace tools\n")
     out("\n")
     out("usage: blood-linux <tool> [args...]\n")
     out("\n")
     out("tools:\n")
-    out("  bls [-l] [-a] [path...]   list a directory\n")
-    out("  bcat <file...>            print file contents\n")
-    out("  becho [-n] [text...]      print text\n")
-    out("  bstat <file...>           size, mode and mtime of a file\n")
-    out("  benv [name...]            environment variables\n")
-    out("  buname [-snrvm]           kernel and machine information\n")
-    out("  bsleep <seconds>          pause for a while\n")
-    out("  btrue                     exit 0\n")
-    out("  bfalse                    exit 1\n")
+    out("  bls [-lahR] [--color] [path...]  list a directory\n")
+    out("  bcat [file...]                   print files, or standard input\n")
+    out("  becho [-n] [text...]             print text\n")
+    out("  bstat <file...>                  file details\n")
+    out("  benv [name...]                   environment variables\n")
+    out("  buname [-snrvm]                  kernel and machine information\n")
+    out("  bsleep <seconds>                 pause for a while\n")
+    out("  btrue                            exit 0\n")
+    out("  bfalse                           exit 1\n")
     out("\n")
-    out("  --version                 print the version\n")
+    out("  --version                        print the version\n")
+    out("  <tool> --help                    usage for one tool\n")
 }

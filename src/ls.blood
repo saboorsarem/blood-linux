@@ -1,8 +1,10 @@
 namespace blinux
 
-/// `bls` — list a directory or name a file, with `-l` for details and `-a` for dot files.
-pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+/// `bls` — list a directory or name a file.
+/// `-l` details, `-a` dot files, `-h` human sizes, `-R` recursive, `--color` ANSI colours.
+pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let a = parse_ls_args(args)
+    a.paint = color_enabled(a.color)
     let paths: Vec<str> = []
     if a.paths.len() == 0 {
         paths.push(".")
@@ -11,46 +13,90 @@ pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
     let failed = false
     for i in 0..paths.len() {
-        if paths.len() > 1 { out("${paths[i]}:\n") }
-        if !list_path(paths[i].clone(), a.long, a.all) { failed = true }
+        if i > 0 { out("\n") }
+        if !visit_path(paths[i].clone(), a, paths.len() > 1) { failed = true }
     }
     if failed { 1u8 } else { 0u8 }
 }
 
-priv fn list_path(path: str, long: bool, all: bool) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+/// Lists one path: a file is named directly, a directory is listed and, with `-R`, descended into.
+priv fn visit_path(path: str, opts: LsArgs, header: bool) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } {
     let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => {
         err("bls: cannot access '${path}'\n")
         return false
     } }
-    if st.kind is .Dir { return list_dir(path, long, all) }
-    out("${format_line(path, st, long)}\n")
+    if st.kind is .Dir {
+        if header { out("${path}:\n") }
+        return list_dir(path, opts)
+    }
+    out("${format_line(path, st, opts)}\n")
     true
 }
 
-priv fn list_dir(path: str, long: bool, all: bool) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+/// Lists the entries of one directory, sorted, then recurses into its subdirectories when asked.
+priv fn list_dir(path: str, opts: LsArgs) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     let entries = std.sys.Fs.list(path) catch { std.sys.IoError { .. } => {
         err("bls: cannot read '${path}'\n")
         return false
     } }
     let names: Vec<str> = []
     for e in entries {
-        if all || !is_hidden_name(e.name) { names.push(e.name.clone()) }
+        if opts.all || !is_hidden_name(e.name) { names.push(e.name.clone()) }
     }
     let sorted = sort_names(names)
+    let failed = false
+    let subdirs: Vec<str> = []
     for name in sorted {
-        let full = if path == "." { name.clone() } else if path.ends_with("/") { "${path}${name}" } else { "${path}/${name}" }
-        let st = std.sys.Fs.lstat(full) catch { std.sys.IoError { .. } => continue }
-        out("${format_line(name, st, long)}\n")
+        let full = join_path(path, name)
+        let st = std.sys.Fs.lstat(full) catch { std.sys.IoError { .. } => {
+            err("bls: cannot access '${full}'\n")
+            failed = true
+            continue
+        } }
+        out("${format_line(name, st, opts)}\n")
+        if opts.recursive && st.kind is .Dir { subdirs.push(full.clone()) }
     }
-    true
+    for d in subdirs {
+        out("\n")
+        if !visit_path(d, opts, true) { failed = true }
+    }
+    !failed
 }
 
-/// One listing line: the bare name, or the `-l` columns (mode, size, modified, name).
-pub fn format_line(name: str, st: std.sys.Stat, long: bool) -> str {
-    if !long { return name.clone() }
+/// Whether ANSI colours are written: always for `Always`, never for `Never`, and for `Auto`
+/// only on a terminal, unless `NO_COLOR` is set.
+pub fn color_enabled(mode: std.sys.ColorMode) -> bool needs { std.sys.Env, std.sys.Stdio } {
+    if mode is .Always { return true }
+    if mode is .Never { return false }
+    if (std.sys.Env.var("NO_COLOR") ?? "").len() > 0 { return false }
+    std.sys.Stdio.is_tty(1i32)
+}
+
+/// One listing line: the bare name, or the `-l` columns (mode, size, mtime, name) with the size
+/// in bytes or, with `-h`, in the shortest unit that fits.
+pub fn format_line(name: str, st: std.sys.Stat, opts: LsArgs) -> str {
+    let shown = if opts.paint { paint_name(name, st) } else { name.clone() }
+    if !opts.long { return shown }
     let mode = mode_string(st.mode)
     let letter = kind_letter(st.kind)
     let kinded = "${letter}${mode[1..mode.len()]}"
+    let size = if opts.human { format_size(st.len) } else { "${st.len}" }
     let when = std.time.format_rfc3339(st.modified)
-    "${pad_right(kinded, 11)} ${pad_left(format_size(st.len), 9)} ${when} ${name.clone()}"
+    "${pad_right(kinded, 11)} ${pad_left(size, 9)} ${when} ${shown.clone()}"
+}
+
+/// Wraps a name in the ANSI colour for its kind; names without a colour are returned unchanged.
+pub fn paint_name(name: str, st: std.sys.Stat) -> str {
+    let code = ansi_code(st)
+    if code.len() == 0 { return name.clone() }
+    "${code}${name}\u{1b}[0m"
+}
+
+/// The ANSI colour for a kind of entry: blue directories, cyan symlinks, green executables.
+pub fn ansi_code(st: std.sys.Stat) -> str {
+    if st.kind is .Dir { return "\u{1b}[34m" }
+    if st.kind is .Symlink { return "\u{1b}[36m" }
+    if st.kind is .File && (st.mode & 0o111u16) != 0u16 { return "\u{1b}[32m" }
+    ""
 }
