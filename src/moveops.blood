@@ -75,6 +75,10 @@ priv fn copy_path(from: str, to: str, recursive: bool) -> bool
             err("bcp: cannot copy '${from}': is a directory (use -r)\n")
             return false
         }
+        if inside_self(from, target) {
+            err("bcp: cannot copy '${from}' into itself ('${target}')\n")
+            return false
+        }
         std.sys.Fs.make_dir_all(target) catch { std.sys.IoError { .. } => {
             err("bcp: cannot create '${target}'\n")
             return false

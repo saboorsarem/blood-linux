@@ -509,7 +509,7 @@ set +e
 "$BIN" bcp -r "$work/dir" "$work/dir/sub" 2>"$work/err.txt"; status=$?
 set -e
 check_status "bcp -r into itself exits 1" 1 "$status"
-check "bcp into itself message" "bcp: cannot copy '$work/dir' into itself ('$work/dir/sub')" "$(cat "$work/err.txt")"
+check "bcp into itself message" "bcp: cannot copy '$work/dir' into itself ('$work/dir/sub/dir')" "$(cat "$work/err.txt")"
 check_status "bcp -r into itself created nothing" 0 "$([ -e "$work/dir/sub/dir" ] && echo 1 || echo 0)"
 set +e
 "$BIN" bcp "$work/nowhere.txt" "$work/x.txt" 2>"$work/err.txt"; status=$?

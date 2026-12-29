@@ -95,7 +95,7 @@ test "bcp -r refuses to copy a directory into itself" {
         std.sys.Fs.create_dir("/self")?
         std.sys.Fs.create_dir("/self/sub")?
         assert cmd_cp(["-r", "/self", "/self/sub"]) == 1u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "bcp: cannot copy '/self' into itself ('/self/sub')\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "bcp: cannot copy '/self' into itself ('/self/sub/self')\n"
         assert cmd_cp(["-r", "/self", "/self"]) == 1u8
     }
 }
