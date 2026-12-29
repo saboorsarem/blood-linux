@@ -64,11 +64,11 @@ check "version" "blood-linux 0.1.0" "$("$BIN" --version)"
 check "version via -v" "blood-linux 0.1.0" "$("$BIN" -v)"
 
 help="$("$BIN" --help)"
-contains "help lists bls" "bls [-lahR]" "$help"
+contains "help lists bls" "bls [-lahiRrSt]" "$help"
 contains "help lists per-tool help" "<tool> --help" "$help"
 
 check "tool help for becho" "usage: blood-linux becho [-n] [text...]" "$("$BIN" becho --help | head -1)"
-check "tool help for bls" "usage: blood-linux bls [-l] [-a] [-h] [-R] [--color[=auto|never|always]] [path...]" "$("$BIN" bls --help | head -1)"
+check "tool help for bls" "usage: blood-linux bls [-l] [-a] [-h] [-i] [-R] [-t|-S|-r] [--sort=name|time|size] [--color[=auto|never|always]] [path...]" "$("$BIN" bls --help | head -1)"
 contains "bls help explains -R" "recurse into subdirectories" "$("$BIN" bls --help)"
 check "tool help for bcat" "usage: blood-linux bcat [file...]   (no file reads standard input)" "$("$BIN" bcat --help | head -1)"
 
