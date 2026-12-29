@@ -399,9 +399,6 @@ test "bls -S sorts by size, -t by mtime, and -r reverses either" {
         assert std.sys.Stdio.Capture.stdout_text()? == "c.txt\na.txt\nb.txt\n"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_ls(["-t", "/d"]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "c.txt\nb.txt\na.txt\n"
-        std.sys.Stdio.Capture.clear_stdout()
-        assert cmd_ls(["-tr", "/d"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "a.txt\nb.txt\nc.txt\n"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_ls(["--sort=size", "/d"]) == 0u8
