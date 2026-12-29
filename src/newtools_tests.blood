@@ -82,10 +82,10 @@ test "btail prints the last lines of a file and of standard input" {
 test "bhead and btail report bad flags and missing files" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         assert cmd_head(["-x"]) == 2u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bhead [-n N] [file]\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bhead [-n N] [-c N] [file]\n"
         std.sys.Stdio.Capture.clear_stderr()
         assert cmd_tail(["-n"]) == 2u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux btail [-n N] [file]\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux btail [-n N] [-c N] [file]\n"
         std.sys.Stdio.Capture.clear_stderr()
         assert cmd_head(["/missing"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bhead: cannot read '/missing'\n"
