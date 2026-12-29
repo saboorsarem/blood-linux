@@ -4,7 +4,7 @@ What Blood 0.0.26 does not provide for these tools yet, what `blood-linux` does 
 
 ## BLOCKED — standalone binaries per tool
 
-A Blood package has one entry point (`entry: "blinux.main"`), so `bls`, `bcat` and the rest are subcommands of one `blood-linux` binary rather than nine separate executables.
+A Blood package has one entry point (`entry: "blinux.main"`), so `bls`, `bcat` and the rest are subcommands of one `blood-linux` binary rather than twenty separate executables.
 
 *Design note:* the binary already receives the argument list through `std.os.args()`. A future
 version can dispatch on the program name from `std.sys.Process.self_path` when it ends in `bls`,

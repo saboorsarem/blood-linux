@@ -40,7 +40,7 @@ test "help and version print usage and exit 0" {
         assert dispatch("--help", []) == 0u8
         let help = std.sys.Stdio.Capture.stdout_text()?
         assert help.starts_with("blood-linux 0.1.0")
-        assert help.contains("bls [-lahiRrSt]")
+        assert help.contains("bls [-lahiFdRrSt]")
         assert help.contains("<tool> --help")
         assert std.sys.Stdio.Capture.stderr_text()? == ""
     }

@@ -78,7 +78,7 @@ pub fn is_tool(name: str) -> bool {
 
 /// The one-line usage text for a tool, printed by `blood-linux <tool> --help`.
 pub fn tool_usage(tool: str) -> str {
-    if tool == "bls" { return "usage: blood-linux bls [-l] [-a] [-h] [-i] [-R] [-t|-S|-r] [--sort=name|time|size] [--color[=auto|never|always]] [path...]\n" }
+    if tool == "bls" { return "usage: blood-linux bls [-l] [-a] [-h] [-i] [-d] [-F] [-R] [-t|-S|-r] [--sort=name|time|size] [--color[=auto|never|always]] [path...]\n" }
     if tool == "bcat" { return "usage: blood-linux bcat [file...]   (no file reads standard input)\n" }
     if tool == "becho" { return "usage: blood-linux becho [-n] [text...]\n" }
     if tool == "bstat" { return "usage: blood-linux bstat <file...>\n" }
@@ -176,7 +176,7 @@ pub fn print_help() needs { std.sys.Stdio } {
     out("usage: blood-linux <tool> [args...]\n")
     out("\n")
     out("tools:\n")
-    out("  bls [-lahiRrSt] [--color] [path...]  list a directory\n")
+    out("  bls [-lahiFdRrSt] [--color] [path...]  list a directory\n")
     out("  bcat [file...]                   print files, or standard input\n")
     out("  becho [-n] [text...]             print text\n")
     out("  bstat <file...>                  file details\n")
