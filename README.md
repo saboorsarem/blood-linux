@@ -73,13 +73,46 @@ blood-linux bfalse; echo $?           # 1
 
 | Flag | Effect |
 | --- | --- |
-| `-l`, `--long` | mode, size, mtime and name |
+| `-l`, `--long` | mode, size, mtime and name; symlinks gain ` -> target` |
 | `-a`, `--all` | include dot files (and descend into dot directories with `-R`) |
 | `-h`, `--human-readable` | sizes in the shortest unit that fits (`1.5 KiB`) instead of raw bytes; only with `-l` |
 | `-R`, `--recursive` | list subdirectories after their parent, each under a `path:` header |
 | `--color`, `--color=always\|never\|auto` | ANSI colours; `auto` paints only on a terminal and honours `NO_COLOR` |
+| `--` | end of flags: every later argument is a path, even if it starts with `-` |
 
-`bstat` prints one `key: value` line per field: `file`, `kind`, `size`, `mode` (octal and `-rw-r--r--`), `inode`, `links`, `device`, `mtime`, `ctime`. No `user` or `group` line: Blood 0.0.26's `std.sys.Stat` does not carry them (see `GAP_ANALYSIS.md`).
+`bstat` prints one `key: value` line per field, always in this order: `file`, `kind`, `size`,
+`mode` (octal and `-rw-r--r--`), `inode`, `links`, `device`, `mtime`, `ctime`. A symlink is
+reported as itself (`kind: symlink`) and adds a final `target:` line, with `(missing)` when the
+target does not exist. No `user` or `group` line: Blood 0.0.26's `std.sys.Stat` does not carry
+them (see `GAP_ANALYSIS.md`).
+
+### Symlinks
+
+`bls` and `bstat` never follow a symbolic link: both read the entry itself (`lstat`).
+
+```sh
+bls -l links            # link -> a.txt, broken -> /nowhere-at-all (broken)
+bls -R links            # lists the link, never descends into it: a link loop cannot hang it
+bstat links/link        # kind: symlink … target: a.txt
+bstat links/broken      # kind: symlink … target: /nowhere-at-all (missing), exit 0
+bcat links/broken       # bcat cannot read 'links/broken', exit 1
+```
+
+Because `-R` descends only into real directories, a link that points at its own parent (or a
+pair of links that point at each other) is listed once and left alone.
+
+### Errors
+
+Every failure is one line on standard error: `tool: reason 'path'`.
+
+| Situation | Message | Exit |
+| --- | --- | --- |
+| missing file for `bcat` | `bcat: cannot read 'notes.txt'` | 1 |
+| unreadable file or directory | `bcat: cannot read '/root/secret'`, `bls: cannot read '/root/closed'` | 1 |
+| missing path for `bls` or `bstat` | `bls: cannot access 'nope'`, `bstat: cannot stat 'nope'` | 1 |
+| unknown tool | `blood-linux: unknown tool 'bnope' (try 'blood-linux --help')` | 2 |
+| bad duration | `bsleep: 'soon': not a number of seconds` | 2 |
+| missing operand | `usage: blood-linux bstat <file>...` | 2 |
 
 ### Exit codes
 
@@ -114,13 +147,15 @@ Building needs Clang 16+ and lld, which the toolchain uses as its code generator
 ## Tests
 
 - **Blood tests** under `src/*_tests.blood` cover argument parsing for every flag, size and mode
-  formatting, duration parsing, sorting, the environment filter, and every tool's output and exit
-  code. File-system, clock, standard-stream and environment tools run against the standard
-  library's in-memory layers (`std.sys.MemFs`, `std.sys.Clock.Test`, `std.sys.Stdio.Capture`,
-  `std.sys.Env.Fixed`), so results never depend on the machine.
+  formatting, duration parsing (including negatives, words and overflow), sorting, the environment
+  filter, symlink targets and broken links, loop-safe recursion, large inputs, and every tool's
+  output and exit code. File-system, clock, standard-stream and environment tools run against the
+  standard library's in-memory layers (`std.sys.MemFs`, `std.sys.Clock.Test`,
+  `std.sys.Stdio.Capture`, `std.sys.Env.Fixed`), so results never depend on the machine.
 - **Shell integration tests** in `tests/integration.sh` run the built binary against a scratch
-  directory: flags, colours, recursion, stdin, permission-denied paths, exit codes and the
-  `bsleep` delay itself.
+  directory: every flag, colours on and off a pipe, recursion with a link loop, symlinks and
+  broken symlinks, stdin (empty and piped), permission-denied paths, a 3 MB file streamed byte for
+  byte, an early-closed reader, relative paths, `--`, exit codes and the `bsleep` delay itself.
 
 ```sh
 bash tests/integration.sh dist/blood-linux
@@ -137,8 +172,10 @@ native Linux x86_64 build and the integration tests on `ubuntu-latest`.
   this project does not take.
 - `bstat` prints only the fields `std.sys.Stat` carries — no owner, group, or access time.
 - One binary with subcommands only: Blood packages have one entry point.
-- `bsleep` takes seconds with up to nine fraction digits; no `ms`/`s`/`m` suffixes.
-- `bls` sorts by bytes, always, and prints no symlink targets or inode columns.
+- `bsleep` takes seconds with up to nine fraction digits; no `ms`/`s`/`m` suffixes, and an
+  interrupted sleep is not reported.
+- `bls` sorts by bytes always; no sort keys (`-t`, `-S`, `-r`), no inode or block columns and no
+  `.`/`..` entries. Symlink targets appear only in `-l`.
 - Colour: `--color=auto` checks whether stdout is a terminal and `NO_COLOR`; `FORCE_COLOR` and
   `CLICOLOR_FORCE` are not consulted.
 

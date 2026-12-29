@@ -30,6 +30,26 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - `bsleep` accepts fractional seconds and reports a malformed duration as `not a number of seconds`.
 - `benv NAME` exits 1 when the variable is unset instead of 0.
 - `buname -n` now uses `std.sys.Env.hostname()` first and `/proc/sys/kernel/hostname` only when the service has no name to give.
+- **Errors are uniform:** every message reads `tool: reason 'path'` — `bcat: cannot read 'x'`,
+  `bls: cannot access 'x'`, `bls: cannot read 'x'`, `bstat: cannot stat 'x'` — and every usage
+  error exits 2.
+
+### Hardened
+
+- **`bls` symlinks:** `-l` prints `name -> target`, marks a dangling link `(broken)`, and never
+  follows a link — so `-R` cannot loop, even when a link points at its own directory. `--` ends
+  flags; relative paths, several operands and unreadable directories are covered by tests.
+- **`bcat` streams:** files are read through `std.sys.Fs.open` + `std.sys.Fs.read_some` chunk by
+  chunk instead of into memory whole; a reader that closes early ends the copy with exit 0.
+  Standard input works with no operand or with `-`, including empty input.
+- **`bstat` symlinks:** a symlink reports `kind: symlink` plus a final `target:` line with
+  `(missing)` when the target does not exist, and exits 0; field order is fixed.
+- **`bsleep` validation:** negative numbers, `NaN`, `inf`, `1e3`, unit suffixes, more than nine
+  fraction digits and values above 9223372036 seconds are all rejected with exit 2.
+- **`becho`:** empty arguments, embedded newlines, `--`, and repeated `-n` are covered by tests.
+- **Tests:** 42 Blood tests and 88 shell integration checks, including a link loop, a 3 MB file
+  compared byte for byte, permission-denied paths (skipped when run as root) and a measured
+  fractional sleep.
 
 ### Known limits — BLOCKED
 

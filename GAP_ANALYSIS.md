@@ -46,21 +46,50 @@ Not honoured: `FORCE_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, `TERM=dumb`, and enab
 
 ## BLOCKED — `bls` extras
 
-Implemented: `-l`, `-a`, `-h`, `-R` and `--color`. Not implemented:
+Implemented: `-l` (with symlink targets and `(broken)` marks), `-a`, `-h`, `-R` (loop-safe),
+`--color`, `--` and multiple paths. Not implemented:
 
-- symlink targets in `-l` (the target path is not in `std.sys.Stat`; reading it needs a `readlink` service);
-- sort keys (`-t`, `-S`, `-r`), `-d`, `-F`/`--classify`, inode (`-i`) and block (`-s`) columns;
-- `.` and `..` entries — `std.sys.Fs.list` does not report them.
+- sort keys (`-t`, `-S`, `-r`), `-d`, `-F`/`--classify`, and the inode (`-i`) and block (`-s`)
+  columns;
+- `.` and `..` entries — `std.sys.Fs.list` does not report them, and synthesising them would
+  need identity and parent-inode reads the service does not offer;
+- recursive descent into a symlinked directory (`-R` lists the link and stops). This is the
+  safety choice: following links could loop forever, and the link target's identity would need
+  the `(dev, inode)` set that `std.sys.Stat.file_id` exists for.
 
-*Design note:* each is a small addition on top of the current line formatter. `-i` is trivial (`st.inode` is available) and can ship without new std APIs.
+*What would unblock it:* nothing for `-i` — `std.sys.Stat.inode` is already exposed; it is simply
+not wired yet. Sort keys and `-F` are pure Blood on top of the current entry read. `.`/`..` need
+a list call that reports them, or a way to build their stats.
 
 ## BLOCKED — `bsleep` cannot append units
 
-`bsleep` accepts whole or fractional seconds (`2`, `0.25`, `.5`, up to nine fraction digits) because `std.time` exposes `Duration` constructors (`seconds`, `millis`, `nanos`), so the tool parses the digits itself and multiplies. Unit suffixes (`500ms`, `1m`) are **not** accepted: the argument grammar is a plain decimal number of seconds, and the tool exits 2 on anything else.
+`bsleep` accepts whole or fractional seconds (`2`, `0.25`, `.5`, up to nine fraction digits)
+because `std.time` exposes `Duration` constructors (`seconds`, `millis`, `nanos`), so the tool
+parses the digits itself and multiplies. Unit suffixes (`500ms`, `1m`) are **not** accepted: the
+argument grammar is a plain decimal number of seconds, and the tool exits 2 on anything else.
 
-`std.sys.Clock` also does not report whether the sleep was interrupted, so the exit code cannot distinguish a completed sleep from an interrupted one.
+`std.sys.Clock` also does not report whether the sleep was interrupted, so the exit code cannot
+distinguish a completed sleep from an interrupted one.
 
-*Design note:* suffix parsing is pure Blood on top of `Duration`; it was left out to keep `bsleep`'s grammar the same as `sleep(1)`'s seconds argument.
+*Design note:* suffix parsing is pure Blood on top of `Duration`; it was left out to keep
+`bsleep`'s grammar the same as `sleep(1)`'s seconds argument. *What would unblock it:* nothing
+from std for suffixes; for interruption, a `std.time.sleep` that returns the remaining duration or
+an `EINTR` indication.
+
+## Hardened in this pass
+
+- **Symlinks in `bls`** — `std.sys.Fs.read_link` is exposed, so `-l` prints `name -> target`.
+  Dangling links are marked `(broken)`; detection resolves the path
+  (`std.sys.Fs.resolve`) and tests the result with `std.sys.Fs.exists`, because `resolve` folds a
+  missing tail instead of failing.
+- **Loop-safe `-R`** — entries are read with `lstat`, so a symlink is never mistaken for a
+  directory and `-R` never descends into one. A link loop (`loop -> .`) terminates.
+- **Streaming `bcat`** — files are read through `std.sys.Fs.open` +
+  `std.sys.Fs.read_some` one chunk at a time instead of `std.sys.Fs.read` into memory, so a large
+  file is never held whole. A reader that closes early stops the copy with exit 0.
+- **`bstat` symlink detail** — a symlink prints its `target:` line, with `(missing)` when the
+  target does not exist, and exits 0.
+- **Consistent errors** — every message is `tool: reason 'path'` and every usage error exits 2.
 
 ## Implemented since the first cut
 
