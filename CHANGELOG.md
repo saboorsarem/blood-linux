@@ -40,7 +40,8 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
   follows a link — so `-R` cannot loop, even when a link points at its own directory. `--` ends
   flags; relative paths, several operands and unreadable directories are covered by tests.
 - **`bcat` streams:** files are read through `std.sys.Fs.open` + `std.sys.Fs.read_some` chunk by
-  chunk instead of into memory whole; a reader that closes early ends the copy with exit 0.
+  chunk instead of into memory whole; when the reader closes early the copy stops quietly,
+  ended by `SIGPIPE` (status 141) as `cat` is.
   Standard input works with no operand or with `-`, including empty input.
 - **`bstat` symlinks:** a symlink reports `kind: symlink` plus a final `target:` line with
   `(missing)` when the target does not exist, and exits 0; field order is fixed.

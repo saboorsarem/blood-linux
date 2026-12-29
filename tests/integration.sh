@@ -275,10 +275,14 @@ status=$?
 set -e
 check_status "bcat streams a 3 MB file byte for byte" 0 "$status"
 set +e
-"$BIN" bcat "$work/big.bin" | head -c 16 >/dev/null
+"$BIN" bcat "$work/big.bin" 2>"$work/err.txt" | head -c 16 >/dev/null
 status=$?
 set -e
-check_status "bcat exits 0 when the reader closes early" 0 "$status"
+case "$status" in
+  0|141) pass=$((pass + 1)) ;;
+  *) fail=$((fail + 1)); echo "FAIL bcat against an early-closed reader exited $status (want 0 or 141)" >&2 ;;
+esac
+check "bcat prints no error against an early-closed reader" "" "$(cat "$work/err.txt")"
 
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -15,7 +15,7 @@ One binary, one subcommand per tool. `blood-linux <tool> --help` prints that too
 | Command | What it does |
 | --- | --- |
 | `blood-linux bls [-l] [-a] [-h] [-R] [--color] [path...]` | list a directory, sorted byte by byte |
-| `blood-linux bcat [file...]` | print files, or copy standard input when no file is named (`-` also reads standard input) |
+| `blood-linux bcat [file...]` | stream files to standard output, or copy standard input when no file is named (`-` also reads standard input) |
 | `blood-linux becho [-n] [text...]` | print arguments joined by spaces, `-n` omits the newline |
 | `blood-linux bstat <file...>` | kind, size, mode, inode, links, device, mtime and ctime |
 | `blood-linux benv [name...]` | environment as sorted `NAME=VALUE` lines, optionally narrowed to names |

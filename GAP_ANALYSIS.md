@@ -86,7 +86,8 @@ an `EINTR` indication.
   directory and `-R` never descends into one. A link loop (`loop -> .`) terminates.
 - **Streaming `bcat`** — files are read through `std.sys.Fs.open` +
   `std.sys.Fs.read_some` one chunk at a time instead of `std.sys.Fs.read` into memory, so a large
-  file is never held whole. A reader that closes early stops the copy with exit 0.
+  file is never held whole. When the reader closes early the copy stops: the process is ended by
+  `SIGPIPE` (status 141), exactly as `cat` is, and prints no error.
 - **`bstat` symlink detail** — a symlink prints its `target:` line, with `(missing)` when the
   target does not exist, and exits 0.
 - **Consistent errors** — every message is `tool: reason 'path'` and every usage error exits 2.
