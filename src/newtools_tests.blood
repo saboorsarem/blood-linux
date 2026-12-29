@@ -82,10 +82,10 @@ test "btail prints the last lines of a file and of standard input" {
 test "bhead and btail report bad flags and missing files" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         assert cmd_head(["-x"]) == 2u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bhead [-n N] [-c N] [file]\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bhead [-n N] [-c N] [file]...\n"
         std.sys.Stdio.Capture.clear_stderr()
         assert cmd_tail(["-n"]) == 2u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux btail [-n N] [-c N] [file]\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux btail [-n N] [-c N] [file]...\n"
         std.sys.Stdio.Capture.clear_stderr()
         assert cmd_head(["/missing"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bhead: cannot read '/missing'\n"
@@ -299,5 +299,149 @@ test "run_program dispatches on the program name" {
         assert run_program("/tmp/blood-linux", ["btrue"]) == 0u8
         assert run_program("/tmp/blood-linux", ["--version"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "blood-linux 0.1.0\n"
+    }
+}
+
+test "parse_count_spec reads plain, negative and plus counts" {
+    let five = parse_count_spec("5") ?? CountSpec {}
+    assert five.count == 5u64
+    assert five.sign is .Plain
+    let minus = parse_count_spec("-5") ?? CountSpec {}
+    assert minus.count == 5u64
+    assert minus.sign is .Drop
+    let plus = parse_count_spec("+7") ?? CountSpec {}
+    assert plus.count == 7u64
+    assert plus.sign is .From
+    assert parse_count_spec("-") is .None
+    assert parse_count_spec("+") is .None
+    assert parse_count_spec("x") is .None
+    let a = parse_lines_args(["-n", "-2", "f"])
+    assert !a.usage_error
+    assert a.count == 2u64
+    assert a.sign is .Drop
+    assert a.paths.len() == 1u64
+    let b = parse_lines_args(["-n+3", "-c4", "f", "g"])
+    assert b.count == 4u64
+    assert b.bytes
+    assert b.paths.len() == 2u64
+    let c = parse_lines_args(["-n", "+2"])
+    assert c.sign is .From
+    assert c.paths.len() == 0u64
+    let d = parse_lines_args(["-n", "-5"])
+    assert d.sign is .Drop
+    assert parse_lines_args(["-n", "-"]).usage_error
+}
+
+test "bhead prints all but the last lines and bytes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/five.txt", "a\nb\nc\nd\ne\n")?
+        assert cmd_head(["-n", "-2", "/five.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\nb\nc\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_head(["-c", "-2", "/five.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\nb\nc\nd\ne"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_head(["-n", "-0", "/five.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\nb\nc\nd\ne\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("1\n2\n3\n")
+        assert cmd_head(["-n", "-1"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "1\n2\n"
+    }
+}
+
+test "btail starts at a line or byte with the plus sign" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/five.txt", "a\nb\nc\nd\ne\n")?
+        assert cmd_tail(["-n", "+3", "/five.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "c\nd\ne\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["-n", "+0", "/five.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\nb\nc\nd\ne\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["-c", "+3", "/five.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "b\nc\nd\ne\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["-n", "-2", "/five.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "d\ne\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("x\ny\nz\n")
+        assert cmd_tail(["-n", "+2"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "y\nz\n"
+    }
+}
+
+test "bhead and btail print a header per file when given several" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/one.txt", "1\n2\n")?
+        std.sys.write_text("/two.txt", "3\n4\n")?
+        assert cmd_head(["-n", "1", "/one.txt", "/two.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "==> /one.txt <==\n1\n\n==> /two.txt <==\n3\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["-n", "1", "/one.txt", "-"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "==> /one.txt <==\n2\n\n==> standard input <==\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_head(["-n", "1", "/one.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "1\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_head(["-n", "1", "/one.txt", "/missing"]) == 1u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "==> /one.txt <==\n1\n\n==> /missing <==\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "bhead: cannot read '/missing'\n"
+    }
+}
+
+test "bmv -n and -i leave an existing destination alone unless told" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/a.txt", "new\n")?
+        std.sys.write_text("/b.txt", "old\n")?
+        assert cmd_mv(["-n", "/a.txt", "/b.txt"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bmv: not replacing '/b.txt'\n"
+        assert std.sys.Fs.read_text("/b.txt")? == "old\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed_text("n\n")
+        assert cmd_mv(["-i", "/a.txt", "/b.txt"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bmv: overwrite '/b.txt'? "
+        assert std.sys.Fs.read_text("/b.txt")? == "old\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed_text("y\n")
+        assert cmd_mv(["-i", "/a.txt", "/b.txt"]) == 0u8
+        assert std.sys.Fs.read_text("/b.txt")? == "new\n"
+        assert lstat_opt("/a.txt") is .None
+    }
+}
+
+test "bcp -n refuses to replace and bcp -i asks" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/src.txt", "fresh\n")?
+        std.sys.write_text("/dst.txt", "kept\n")?
+        assert cmd_cp(["-n", "/src.txt", "/dst.txt"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bcp: not replacing '/dst.txt'\n"
+        assert std.sys.Fs.read_text("/dst.txt")? == "kept\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed_text("y\n")
+        assert cmd_cp(["-i", "/src.txt", "/dst.txt"]) == 0u8
+        assert std.sys.Fs.read_text("/dst.txt")? == "fresh\n"
+        assert cmd_cp(["-n", "/src.txt", "/not-there.txt"]) == 0u8
+        assert std.sys.Fs.read_text("/not-there.txt")? == "fresh\n"
+    }
+}
+
+test "a double dash ends the flags in the path tools" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/-dash.txt", "dash\n")?
+        assert cmd_touch(["--", "/-dash.txt"]) == 0u8
+        assert cmd_stat(["--", "/-dash.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("file: /-dash.txt")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_cat(["--", "/-dash.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "dash\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_mv(["--", "/-dash.txt", "/-moved.txt"]) == 0u8
+        assert lstat_opt("/-moved.txt") is .Some
+        assert cmd_dirname(["--", "a/b"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_basename(["--", "a/b"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "b\n"
     }
 }

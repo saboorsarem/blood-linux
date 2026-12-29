@@ -4,10 +4,11 @@ namespace blinux
 /// Files are streamed in chunks through `std.sys.Fs.read_some`, so a large file is never held in
 /// memory whole. A `-` operand stands for standard input.
 pub fn cmd_cat(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    if args.len() == 0 { return cat_stdin() }
+    let paths = operands(args)
+    if paths.len() == 0 { return cat_stdin() }
     let failed = false
-    for i in 0..args.len() {
-        let path = args[i].clone()
+    for i in 0..paths.len() {
+        let path = paths[i].clone()
         if path == "-" {
             if !copy_stdin() { failed = true }
             continue

@@ -373,7 +373,7 @@ set +e
 status=$?
 set -e
 check_status "bhead rejects an unknown flag" 2 "$status"
-check "bhead usage message" "usage: blood-linux bhead [-n N] [-c N] [file]" "$(cat "$work/err.txt")"
+check "bhead usage message" "usage: blood-linux bhead [-n N] [-c N] [file]..." "$(cat "$work/err.txt")"
 set +e
 "$BIN" btail "$work/missing.txt" >/dev/null 2>"$work/err.txt"
 status=$?
@@ -548,8 +548,8 @@ set +e
 "$BIN" bmv 2>/dev/null; status=$?
 set -e
 check_status "bmv without operands exits 2" 2 "$status"
-contains "help lists bcp" "bcp [-r] <src> <dst>" "$("$BIN" --help)"
-contains "help lists bmv" "bmv <src> <dst>" "$("$BIN" --help)"
+contains "help lists bcp" "bcp [-rin] <src> <dst>" "$("$BIN" --help)"
+contains "help lists bmv" "bmv [-in] <src> <dst>" "$("$BIN" --help)"
 contains "help lists bdirname" "bdirname <path>..." "$("$BIN" --help)"
 contains "help lists bbasename" "bbasename <path>..." "$("$BIN" --help)"
 "$BIN" bdirname --help >/dev/null
@@ -580,7 +580,7 @@ set +e
 "$BIN" bhead -c >/dev/null 2>"$work/err.txt"; status=$?
 set -e
 check_status "bhead -c without a number exits 2" 2 "$status"
-check "bhead -c usage message" "usage: blood-linux bhead [-n N] [-c N] [file]" "$(cat "$work/err.txt")"
+check "bhead -c usage message" "usage: blood-linux bhead [-n N] [-c N] [file]..." "$(cat "$work/err.txt")"
 
 # --- argv[0] dispatch --------------------------------------------------------
 mkdir -p "$work/bin"

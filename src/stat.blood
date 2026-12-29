@@ -3,7 +3,8 @@ namespace blinux
 /// `bstat` — print kind, size, mode, identity and times of a file. A symbolic link is reported as
 /// itself (`lstat`), with a closing `target:` line naming what it points at.
 pub fn cmd_stat(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    if args.len() == 0 {
+    let paths = operands(args)
+    if paths.len() == 0 {
         err("usage: blood-linux bstat <file>...\n")
         return 2u8
     }

@@ -1,116 +1,224 @@
 namespace blinux
 
-/// `bhead [-n N] [-c N] [file]` — print the first `N` lines (default 10) or the first `N` bytes of
-/// a file, or of standard input when no file is named or `-` is named. The source is read chunk by
-/// chunk and the copy stops as soon as the limit is reached, so a large file is never held whole.
+/// `bhead [-n N] [-c N] [file...]` — print the first `N` lines (default 10) or the first `N` bytes
+/// of each file, or of standard input when no file is named or `-` is named. `-n -N` prints all but
+/// the last `N` lines (`-c -N`: all but the last `N` bytes). Every source is read chunk by chunk
+/// and the copy stops at the limit, so a large file is never held whole. Several files each get a
+/// `==> name <==` header, as GNU `head` prints them.
 pub fn cmd_head(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let a = parse_lines_args(args)
     if a.usage_error {
-        err("usage: blood-linux bhead [-n N] [-c N] [file]\n")
+        err("usage: blood-linux bhead [-n N] [-c N] [file]...\n")
         return 2u8
     }
-    let name = file_of(a.path)
-    if name.len() == 0 { return head_stdin(a.count, a.bytes) }
-    head_file(name, a.count, a.bytes)
+    let paths = source_paths(a.paths)
+    let headers = paths.len() > 1
+    let failed = false
+    for i in 0..paths.len() {
+        let name = paths[i].clone()
+        if headers {
+            if i > 0 { out("\n") }
+            out("==> ${source_label(name)} <==\n")
+        }
+        if !head_one(name, a.count, a.bytes, a.sign is .Drop) { failed = true }
+    }
+    if failed { 1u8 } else { 0u8 }
 }
 
-/// `btail [-n N] [-c N] [file]` — print the last `N` lines (default 10) or the last `N` bytes. Only
-/// the tail is kept: the source streams through a buffer that holds the last `N` lines (or `N`
-/// bytes), so a large file is never held whole.
+/// `btail [-n N] [-c N] [file...]` — print the last `N` lines (default 10) or the last `N` bytes of
+/// each file, or of standard input. `-n +N` starts at line `N` (`-c +N`: byte `N`, both counted from
+/// 1), which streams; the plain and `-N` forms hold only the retained tail in memory. Several files
+/// each get a `==> name <==` header, as GNU `tail` prints them.
 pub fn cmd_tail(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let a = parse_lines_args(args)
     if a.usage_error {
-        err("usage: blood-linux btail [-n N] [-c N] [file]\n")
+        err("usage: blood-linux btail [-n N] [-c N] [file]...\n")
         return 2u8
     }
-    let name = file_of(a.path)
-    if name.len() == 0 { return tail_stdin(a.count, a.bytes) }
-    tail_file(name, a.count, a.bytes)
-}
-
-/// The file operand, or the empty string when the source is standard input (no operand, or `-`).
-pub fn file_of(path: Option<str>) -> str {
-    match path {
-        .None => "",
-        .Some(name) => {
-            if name == "-" { "" } else { name.clone() }
-        },
+    let paths = source_paths(a.paths)
+    let headers = paths.len() > 1
+    let failed = false
+    for i in 0..paths.len() {
+        let name = paths[i].clone()
+        if headers {
+            if i > 0 { out("\n") }
+            out("==> ${source_label(name)} <==\n")
+        }
+        if !tail_one(name, a.count, a.bytes, a.sign is .From) { failed = true }
     }
+    if failed { 1u8 } else { 0u8 }
 }
 
-/// Copies the first `count` lines (or bytes) of the named file to standard output.
-priv fn head_file(path: str, count: u64, bytes: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
-        err("bhead: cannot read '${path}'\n")
-        return 1u8
+/// The operands to read: the paths given, or standard input when none was named.
+pub fn source_paths(paths: Vec<str>) -> Vec<str> {
+    if paths.len() > 0 { return paths.clone() }
+    let only: Vec<str> = []
+    only.push("")
+    only
+}
+
+/// The name a header shows for an operand: `standard input` for `-` or no operand.
+pub fn source_label(name: str) -> str {
+    if name.len() == 0 || name == "-" { return "standard input" }
+    name.clone()
+}
+
+/// Whether an operand reads standard input.
+priv fn is_stdin(name: str) -> bool {
+    name.len() == 0 || name == "-"
+}
+
+/// Prints the first `count` lines (or bytes) of one source: all of them when `plain` is false and
+/// the sign was `-N`, which drops the last `N`. `false` when a read or open failed.
+priv fn head_one(name: str, count: u64, bytes: bool, drop: bool) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } {
+    if is_stdin(name) { return head_stdin(count, bytes, drop) }
+    let fd = std.sys.Fs.open(name, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
+        err("bhead: cannot read '${name}'\n")
+        return false
     } }
     let ok = true
-    let seen: u64 = 0
-    while seen < count {
-        let chunk = std.bytes.Bytes.new()
-        let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
-            err("bhead: cannot read '${path}'\n")
-            ok = false
-            break
-        } }
-        if n == 0u64 { break }
-        let span = head_span(chunk.view_of(), count - seen, bytes)
-        if span.take > 0u64 { write_bytes(chunk.view_of()[0..span.take]) }
-        seen += span.consumed
-        if span.short { break }
+    if drop {
+        let lag = std.bytes.Bytes.new()
+        loop {
+            let chunk = std.bytes.Bytes.new()
+            let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
+                err("bhead: cannot read '${name}'\n")
+                ok = false
+                break
+            } }
+            if n == 0u64 { break }
+            lag.push_bytes(chunk.view_of())
+            let cut = drop_cut(lag.view_of(), count, bytes)
+            if cut > 0u64 { write_bytes(lag.view_of()[0..cut]) }
+            lag = keep_from(lag, cut)
+        }
+    } else {
+        let seen: u64 = 0
+        while seen < count {
+            let chunk = std.bytes.Bytes.new()
+            let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
+                err("bhead: cannot read '${name}'\n")
+                ok = false
+                break
+            } }
+            if n == 0u64 { break }
+            let span = head_span(chunk.view_of(), count - seen, bytes)
+            if span.take > 0u64 { write_bytes(chunk.view_of()[0..span.take]) }
+            seen += span.consumed
+            if span.short { break }
+        }
     }
     std.sys.Fs.close_quiet(move fd)
-    if ok { 0u8 } else { 1u8 }
+    ok
 }
 
-/// Copies the first `count` lines (or bytes) of standard input to standard output.
-priv fn head_stdin(count: u64, bytes: bool) -> u8 needs { std.sys.Stdio } {
+/// The same for standard input.
+priv fn head_stdin(count: u64, bytes: bool, drop: bool) -> bool needs { std.sys.Stdio } {
     let ok = true
-    let seen: u64 = 0
-    while seen < count {
-        let chunk = std.bytes.Bytes.new()
-        let n = std.sys.Stdio.read_in(mut chunk) catch { std.sys.IoError { .. } => {
-            err("bhead: cannot read '<stdin>'\n")
-            ok = false
-            break
-        } }
-        if n == 0u64 { break }
-        let span = head_span(chunk.view_of(), count - seen, bytes)
-        if span.take > 0u64 { write_bytes(chunk.view_of()[0..span.take]) }
-        seen += span.consumed
-        if span.short { break }
+    if drop {
+        let lag = std.bytes.Bytes.new()
+        loop {
+            let chunk = std.bytes.Bytes.new()
+            let n = std.sys.Stdio.read_in(mut chunk) catch { std.sys.IoError { .. } => {
+                err("bhead: cannot read '<stdin>'\n")
+                ok = false
+                break
+            } }
+            if n == 0u64 { break }
+            lag.push_bytes(chunk.view_of())
+            let cut = drop_cut(lag.view_of(), count, bytes)
+            if cut > 0u64 { write_bytes(lag.view_of()[0..cut]) }
+            lag = keep_from(lag, cut)
+        }
+    } else {
+        let seen: u64 = 0
+        while seen < count {
+            let chunk = std.bytes.Bytes.new()
+            let n = std.sys.Stdio.read_in(mut chunk) catch { std.sys.IoError { .. } => {
+                err("bhead: cannot read '<stdin>'\n")
+                ok = false
+                break
+            } }
+            if n == 0u64 { break }
+            let span = head_span(chunk.view_of(), count - seen, bytes)
+            if span.take > 0u64 { write_bytes(chunk.view_of()[0..span.take]) }
+            seen += span.consumed
+            if span.short { break }
+        }
     }
-    if ok { 0u8 } else { 1u8 }
+    ok
 }
 
-/// Copies the last `count` lines (or bytes) of the named file to standard output.
-priv fn tail_file(path: str, count: u64, bytes: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
-        err("btail: cannot read '${path}'\n")
-        return 1u8
+/// Prints the last `count` lines (or bytes) of one source, or — when `from` is true, the `+N` sign —
+/// everything from line (or byte) `count` on. `false` when a read or open failed.
+priv fn tail_one(name: str, count: u64, bytes: bool, from: bool) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } {
+    if is_stdin(name) { return tail_stdin(count, bytes, from) }
+    let fd = std.sys.Fs.open(name, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
+        err("btail: cannot read '${name}'
+")
+        return false
     } }
-    let kept = std.bytes.Bytes.new()
     let ok = true
-    loop {
-        let chunk = std.bytes.Bytes.new()
-        let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
-            err("btail: cannot read '${path}'\n")
-            ok = false
-            break
-        } }
-        if n == 0u64 { break }
-        kept.push_bytes(chunk.view_of())
-        kept = trim_tail(kept, count, bytes)
+    if from {
+        let skip = posix_skip_lines(count, bytes)
+        let dropped: u64 = 0
+        loop {
+            let chunk = std.bytes.Bytes.new()
+            let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
+                err("btail: cannot read '${name}'
+")
+                ok = false
+                break
+            } }
+            if n == 0u64 { break }
+            let data = chunk.view_of()
+            if dropped >= skip { write_bytes(data); continue }
+            let need = skip - dropped
+            if bytes {
+                if data.len() <= need { dropped += data.len() }
+                else {
+                    write_bytes(data[need..data.len()])
+                    dropped = skip
+                }
+            } else {
+                match head_stop(data, need) {
+                    .Some(cut) => {
+                        write_bytes(data[cut..data.len()])
+                        dropped = skip
+                    },
+                    .None => dropped += count_newlines(data),
+                }
+            }
+        }
+    } else {
+        let kept = std.bytes.Bytes.new()
+        loop {
+            let chunk = std.bytes.Bytes.new()
+            let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
+                err("btail: cannot read '${name}'
+")
+                ok = false
+                break
+            } }
+            if n == 0u64 { break }
+            kept.push_bytes(chunk.view_of())
+            kept = trim_tail(kept, count, bytes)
+        }
+        write_bytes(kept.view_of())
     }
     std.sys.Fs.close_quiet(move fd)
-    write_bytes(kept.view_of())
-    if ok { 0u8 } else { 1u8 }
+    ok
 }
 
-/// Copies the last `count` lines (or bytes) of standard input to standard output.
-priv fn tail_stdin(count: u64, bytes: bool) -> u8 needs { std.sys.Stdio } {
-    let kept = std.bytes.Bytes.new()
+/// The same for standard input.
+priv fn tail_stdin(count: u64, bytes: bool, from: bool) -> bool needs { std.sys.Stdio } {
     let ok = true
+    if from {
+        return tail_from_stdin(posix_skip_lines(count, bytes), bytes)
+    }
+    let kept = std.bytes.Bytes.new()
     loop {
         let chunk = std.bytes.Bytes.new()
         let n = std.sys.Stdio.read_in(mut chunk) catch { std.sys.IoError { .. } => {
@@ -123,7 +231,66 @@ priv fn tail_stdin(count: u64, bytes: bool) -> u8 needs { std.sys.Stdio } {
         kept = trim_tail(kept, count, bytes)
     }
     write_bytes(kept.view_of())
-    if ok { 0u8 } else { 1u8 }
+    ok
+}
+
+/// `tail -n +N` is one-based: `+1` (or `+0`) starts at the beginning, so the number of lines (or
+/// bytes) to drop before printing is `N - 1`.
+pub fn posix_skip_lines(count: u64, bytes: bool) -> u64 {
+    if bytes { return if count > 0u64 { count - 1u64 } else { 0u64 } }
+    if count > 1u64 { count - 1u64 } else { 0u64 }
+}
+
+/// Streams standard input after dropping `skip` lines (`bytes`: `skip` bytes).
+priv fn tail_from_stdin(skip: u64, bytes: bool) -> bool needs { std.sys.Stdio } {
+    let dropped: u64 = 0
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Stdio.read_in(mut chunk) catch { std.sys.IoError { .. } => {
+            err("btail: cannot read '<stdin>'\n")
+            return false
+        } }
+        if n == 0u64 { return true }
+        let data = chunk.view_of()
+        if dropped >= skip { write_bytes(data); continue }
+        let need = skip - dropped
+        if bytes {
+            if data.len() <= need {
+                dropped += data.len()
+            } else {
+                write_bytes(data[need..data.len()])
+                dropped = skip
+            }
+        } else {
+            match head_stop(data, need) {
+                .Some(cut) => {
+                    write_bytes(data[cut..data.len()])
+                    dropped = skip
+                },
+                .None => dropped += count_newlines(data),
+            }
+        }
+    }
+    true
+}
+
+/// The length in bytes of the first `count` lines of `data` that stay when the last `count` lines
+/// are dropped (`bytes`: the number of bytes to drop from the front of the remainder).
+pub fn drop_cut(data: [u8], count: u64, bytes: bool) -> u64 {
+    if bytes {
+        if data.len() > count { return data.len() - count }
+        return 0u64
+    }
+    tail_start(data, count)
+}
+
+/// `buf` without its first `cut` bytes.
+pub fn keep_from(move buf: std.bytes.Bytes, cut: u64) -> std.bytes.Bytes {
+    let len = buf.len()
+    if cut == 0u64 { return buf }
+    let out = std.bytes.Bytes.new()
+    if cut < len { out.push_bytes(buf.view_of()[cut..len]) }
+    out
 }
 
 /// The offset where the last `count` lines of `data` begin. A trailing newline does not count as

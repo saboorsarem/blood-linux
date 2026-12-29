@@ -4,22 +4,24 @@ namespace blinux
 /// `dirname` rules: `a/b` gives `a`, a bare name gives `.`, `/a` gives `/`, and a trailing slash is
 /// ignored.
 pub fn cmd_dirname(args: [str]) -> u8 needs { std.sys.Stdio } {
-    if args.len() == 0 {
+    let paths = operands(args)
+    if paths.len() == 0 {
         err("usage: blood-linux bdirname <path>...\n")
         return 2u8
     }
-    for i in 0..args.len() { out("${dirname_of(args[i].clone())}\n") }
+    for i in 0..paths.len() { out("${dirname_of(paths[i].clone())}\n") }
     0u8
 }
 
 /// `bbasename <path>...` — print the last component of each path, following the POSIX `basename`
 /// rules: trailing slashes are ignored and `/` answers `/`.
 pub fn cmd_basename(args: [str]) -> u8 needs { std.sys.Stdio } {
-    if args.len() == 0 {
+    let paths = operands(args)
+    if paths.len() == 0 {
         err("usage: blood-linux bbasename <path>...\n")
         return 2u8
     }
-    for i in 0..args.len() { out("${basename_of(args[i].clone())}\n") }
+    for i in 0..paths.len() { out("${basename_of(paths[i].clone())}\n") }
     0u8
 }
 

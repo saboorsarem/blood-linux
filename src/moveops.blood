@@ -1,55 +1,79 @@
 namespace blinux
 
-/// `bcp [-r] <source> <destination>` — copy a file, or a directory tree with `-r`. A destination
-/// that is an existing directory receives the source under its own name, like `cp`.
+/// `bcp [-r] [-i] [-n] <source> <destination>` — copy a file, or a directory tree with `-r`. A
+/// destination that is an existing directory receives the source under its own name, like `cp`.
+/// `-n` leaves an existing destination alone, `-i` asks before replacing it.
 pub fn cmd_cp(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let recursive = false
-    let paths: Vec<str> = []
-    for i in 0..args.len() {
-        let a = args[i].clone()
-        if a == "-r" || a == "-R" || a == "--recursive" { recursive = true }
-        else if a == "-f" { }
-        else if a.len() > 0 && a.byte(0) == '-' && a != "-" {
-            err("bcp: unknown flag '${a}'\n")
-            return 2u8
-        } else { paths.push(a) }
-    }
-    if paths.len() != 2 {
-        err("usage: blood-linux bcp [-r] <source> <destination>\n")
+    let a = parse_move_args(args, true)
+    if a.bad_flag.len() > 0 {
+        err("bcp: unknown flag '${a.bad_flag}'
+")
         return 2u8
     }
-    if copy_path(paths[0].clone(), paths[1].clone(), recursive) { 0u8 } else { 1u8 }
+    if a.usage_error || a.paths.len() != 2 {
+        err("usage: blood-linux bcp [-r] [-i] [-n] <source> <destination>
+")
+        return 2u8
+    }
+    let from = a.paths[0].clone()
+    let to = a.paths[1].clone()
+    let target = destination_for(from, to)
+    if !replace_allowed("bcp", target, a.no_clobber, a.interactive) { return 1u8 }
+    if copy_path(from, to, a.recursive) { 0u8 } else { 1u8 }
 }
 
-/// `bmv <source> <destination>` — rename a file or directory in one step. A destination that is an
-/// existing directory receives the source under its own name, like `mv`.
+/// `bmv [-i] [-n] <source> <destination>` — rename a file or directory in one step. A destination
+/// that is an existing directory receives the source under its own name, like `mv`. `-n` refuses to
+/// replace an existing destination, `-i` asks first.
 pub fn cmd_mv(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let paths: Vec<str> = []
-    for i in 0..args.len() {
-        let a = args[i].clone()
-        if a.len() > 0 && a.byte(0) == '-' && a != "-" {
-            err("bmv: unknown flag '${a}'\n")
-            return 2u8
-        }
-        paths.push(a)
-    }
-    if paths.len() != 2 {
-        err("usage: blood-linux bmv <source> <destination>\n")
+    let a = parse_move_args(args, false)
+    if a.bad_flag.len() > 0 {
+        err("bmv: unknown flag '${a.bad_flag}'
+")
         return 2u8
     }
-    let from = paths[0].clone()
-    let to = paths[1].clone()
+    if a.usage_error || a.paths.len() != 2 {
+        err("usage: blood-linux bmv [-i] [-n] <source> <destination>
+")
+        return 2u8
+    }
+    let from = a.paths[0].clone()
+    let to = a.paths[1].clone()
     let st = lstat_opt(from)
     if st is .None {
-        err("bmv: cannot move '${from}': no such file or directory\n")
+        err("bmv: cannot move '${from}': no such file or directory
+")
         return 1u8
     }
     let dest = destination_for(from, to)
+    if !replace_allowed("bmv", dest, a.no_clobber, a.interactive) { return 1u8 }
     std.sys.Fs.rename(from, dest) catch { std.sys.IoError { .. } => {
-        err("bmv: cannot move '${from}' to '${dest}'\n")
+        err("bmv: cannot move '${from}' to '${dest}'
+")
         return 1u8
     } }
     0u8
+}
+
+/// Whether `tool` may write over `dest`: a path that does not exist is always allowed; `-n` refuses
+/// with `not replacing`, `-i` asks on standard error and takes `y`/`Y` as yes; a closed or empty
+/// answer counts as no. Both refusals answer `false` after the message.
+priv fn replace_allowed(tool: str, dest: str, no_clobber: bool, interactive: bool) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } {
+    if lstat_opt(dest) is .None { return true }
+    if no_clobber {
+        err("${tool}: not replacing '${dest}'
+")
+        return false
+    }
+    if interactive {
+        err("${tool}: overwrite '${dest}'? ")
+        let answer = read_line_stdin() ?? ""
+        if answer.len() == 0 { return false }
+        let ch = answer.byte(0)
+        if ch != 'y' && ch != 'Y' { return false }
+    }
+    true
 }
 
 /// Copies `from` to `to`: a regular file in one call, a directory tree step by step under `-r`.

@@ -261,17 +261,23 @@ pub fn parse_wc_args(args: [str]) -> WcArgs {
     r
 }
 
-/// Parsed arguments for `bhead` and `btail`: how many lines and which path.
+/// How a `-n` / `-c` number is signed: a plain count, `-N` (all but the last N for `bhead`, the
+/// last N for `btail`) or `+N` (from the Nth for `btail`).
+@derive(Copy)
+pub enum CountSign { Plain, Drop, From }
+
+/// Parsed arguments for `bhead` and `btail`: how many lines or bytes, and which paths.
 pub struct LinesArgs {
     pub count: u64 = 10u64
     pub bytes: bool = false
-    pub path: Option<str> = .None
+    pub sign: CountSign = .Plain
+    pub paths: Vec<str> = []
     pub usage_error: bool = false
 }
 
-/// Parses `bhead` / `btail` arguments: `-n N`, `-nN` or `--lines=N` for lines (default 10),
-/// `-c N`, `-cN` or `--bytes=N` for bytes, one optional path where `-` is standard input, and
-/// `--` to end flags. Anything else is a usage error.
+/// Parses `bhead` / `btail` arguments: `-n N`, `-nN`, `-n -N`, `-n +N` or `--lines=N` for lines
+/// (default 10), `-c N`, `-cN`, `-c -N`, `-c +N` or `--bytes=N` for bytes, any number of paths
+/// where `-` is standard input, and `--` to end flags. Anything else is a usage error.
 pub fn parse_lines_args(args: [str]) -> LinesArgs {
     let r = LinesArgs {}
     let i: u64 = 0
@@ -281,44 +287,50 @@ pub fn parse_lines_args(args: [str]) -> LinesArgs {
         if !end_flags && a == "--" { end_flags = true; i += 1; continue }
         if !end_flags && (a == "-n" || a == "--lines") {
             if i + 1 >= args.len() { r.usage_error = true; return r }
-            let n = parse_count(args[i + 1].clone()) ?? { r.usage_error = true; return r }
-            r.count = n
+            let spec = parse_count_spec(args[i + 1].clone()) ?? { r.usage_error = true; return r }
+            r.count = spec.count
+            r.sign = spec.sign
             r.bytes = false
             i += 2
             continue
         }
         if !end_flags && a.starts_with("-n") && a.len() > 2 {
-            let n = parse_count(a[2..a.len()].clone()) ?? { r.usage_error = true; return r }
-            r.count = n
+            let spec = parse_count_spec(a[2..a.len()].clone()) ?? { r.usage_error = true; return r }
+            r.count = spec.count
+            r.sign = spec.sign
             r.bytes = false
             i += 1
             continue
         }
         if !end_flags && a.starts_with("--lines=") {
-            let n = parse_count(a[8..a.len()].clone()) ?? { r.usage_error = true; return r }
-            r.count = n
+            let spec = parse_count_spec(a[8..a.len()].clone()) ?? { r.usage_error = true; return r }
+            r.count = spec.count
+            r.sign = spec.sign
             r.bytes = false
             i += 1
             continue
         }
         if !end_flags && (a == "-c" || a == "--bytes") {
             if i + 1 >= args.len() { r.usage_error = true; return r }
-            let n = parse_count(args[i + 1].clone()) ?? { r.usage_error = true; return r }
-            r.count = n
+            let spec = parse_count_spec(args[i + 1].clone()) ?? { r.usage_error = true; return r }
+            r.count = spec.count
+            r.sign = spec.sign
             r.bytes = true
             i += 2
             continue
         }
         if !end_flags && a.starts_with("-c") && a.len() > 2 {
-            let n = parse_count(a[2..a.len()].clone()) ?? { r.usage_error = true; return r }
-            r.count = n
+            let spec = parse_count_spec(a[2..a.len()].clone()) ?? { r.usage_error = true; return r }
+            r.count = spec.count
+            r.sign = spec.sign
             r.bytes = true
             i += 1
             continue
         }
         if !end_flags && a.starts_with("--bytes=") {
-            let n = parse_count(a[8..a.len()].clone()) ?? { r.usage_error = true; return r }
-            r.count = n
+            let spec = parse_count_spec(a[8..a.len()].clone()) ?? { r.usage_error = true; return r }
+            r.count = spec.count
+            r.sign = spec.sign
             r.bytes = true
             i += 1
             continue
@@ -327,11 +339,41 @@ pub fn parse_lines_args(args: [str]) -> LinesArgs {
             r.usage_error = true
             return r
         }
-        if r.path is .Some { r.usage_error = true; return r }
-        r.path = .Some(a)
+        r.paths.push(a)
         i += 1
     }
     r
+}
+
+/// A `-n` / `-c` number with its sign: `5`, `-5` (all but the last five) or `+5` (from the fifth).
+@derive(Copy)
+pub struct CountSpec {
+    pub count: u64 = 0u64
+    pub sign: CountSign = .Plain
+}
+
+/// Parses `5`, `-5` or `+5`; `None` for anything else, including a lone sign.
+pub fn parse_count_spec(text: str) -> Option<CountSpec> {
+    let t = text.trim()
+    if t.len() == 0 { return .None }
+    let first = t.byte(0)
+    let sign = if first == '-' { CountSign.Drop } else if first == '+' { CountSign.From } else { CountSign.Plain }
+    let digits = if first == '-' || first == '+' { t[1..t.len()].clone() } else { t.clone() }
+    let n = parse_count(digits) ?? return .None
+    .Some(CountSpec { count: n, sign: sign })
+}
+
+/// The operands of a tool that takes paths and no flags: a `--` operand ends the flags (it is
+/// dropped) and every later word is a path, even one that starts with `-`.
+pub fn operands(args: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    let end_flags = false
+    for i in 0..args.len() {
+        let a = args[i].clone()
+        if !end_flags && a == "--" { end_flags = true; continue }
+        out.push(a)
+    }
+    out
 }
 
 /// Parses a non-negative decimal count up to 1 000 000 000; `None` for anything else.
@@ -346,6 +388,55 @@ pub fn parse_count(text: str) -> Option<u64> {
         if value > 1000000000u64 { return .None }
     }
     .Some(value)
+}
+
+/// Parsed flags for `bcp` and `bmv`: `-r` (a tree, `bcp` only), `-i` (ask before replacing an
+/// existing destination), `-n` (never replace one), and the operands.
+pub struct MoveArgs {
+    pub recursive: bool = false
+    pub interactive: bool = false
+    pub no_clobber: bool = false
+    pub paths: Vec<str> = []
+    pub usage_error: bool = false
+    /// The first flag that was not recognised, so the command can name it.
+    pub bad_flag: str = ""
+}
+
+/// Parses the flags of `bcp` (`allow_recursive`) or `bmv`: `-r`/`-R`/`--recursive`,
+/// `-i`/`--interactive`, `-n`/`--no-clobber`, `-f`/`--force` (accepted, no effect), combined short
+/// flags such as `-in`, `--` to end flags, and the operands.
+pub fn parse_move_args(args: [str], allow_recursive: bool) -> MoveArgs {
+    let r = MoveArgs {}
+    let end_flags = false
+    for i in 0..args.len() {
+        let a = args[i].clone()
+        if !end_flags && a == "--" { end_flags = true; continue }
+        if !end_flags && a.starts_with("--") {
+            let name = a[2..a.len()].clone()
+            if name == "recursive" && allow_recursive { r.recursive = true }
+            else if name == "interactive" { r.interactive = true }
+            else if name == "no-clobber" { r.no_clobber = true }
+            else if name == "force" { }
+            else { r.bad_flag = a; return r }
+            continue
+        }
+        if !end_flags && a.starts_with("-") && a.len() > 1 && a != "-" {
+            for j in 1..a.len() {
+                let c = a.byte(j)
+                if c == 'r' || c == 'R' {
+                    if allow_recursive { r.recursive = true }
+                    else { r.bad_flag = a; return r }
+                }
+                else if c == 'i' { r.interactive = true }
+                else if c == 'n' { r.no_clobber = true }
+                else if c == 'f' { }
+                else { r.bad_flag = a; return r }
+            }
+            continue
+        }
+        r.paths.push(a)
+    }
+    r
 }
 
 /// Parsed flags for `bmkdir`.
