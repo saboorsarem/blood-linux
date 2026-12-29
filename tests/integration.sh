@@ -373,7 +373,7 @@ set +e
 status=$?
 set -e
 check_status "bhead rejects an unknown flag" 2 "$status"
-check "bhead usage message" "usage: blood-linux bhead [-n N] [-c N] [file]..." "$(cat "$work/err.txt")"
+check "bhead usage message" "usage: blood-linux bhead [-n N] [-c N] [-qvz] [file]..." "$(cat "$work/err.txt")"
 set +e
 "$BIN" btail "$work/missing.txt" >/dev/null 2>"$work/err.txt"
 status=$?
@@ -548,8 +548,8 @@ set +e
 "$BIN" bmv 2>/dev/null; status=$?
 set -e
 check_status "bmv without operands exits 2" 2 "$status"
-contains "help lists bcp" "bcp [-rin] <src> <dst>" "$("$BIN" --help)"
-contains "help lists bmv" "bmv [-in] <src> <dst>" "$("$BIN" --help)"
+contains "help lists bcp" "bcp [-rinv] <src> <dst>" "$("$BIN" --help)"
+contains "help lists bmv" "bmv [-inv] <src> <dst>" "$("$BIN" --help)"
 contains "help lists bdirname" "bdirname <path>..." "$("$BIN" --help)"
 contains "help lists bbasename" "bbasename <path>..." "$("$BIN" --help)"
 "$BIN" bdirname --help >/dev/null
@@ -580,7 +580,7 @@ set +e
 "$BIN" bhead -c >/dev/null 2>"$work/err.txt"; status=$?
 set -e
 check_status "bhead -c without a number exits 2" 2 "$status"
-check "bhead -c usage message" "usage: blood-linux bhead [-n N] [-c N] [file]..." "$(cat "$work/err.txt")"
+check "bhead -c usage message" "usage: blood-linux bhead [-n N] [-c N] [-qvz] [file]..." "$(cat "$work/err.txt")"
 
 # --- argv[0] dispatch --------------------------------------------------------
 mkdir -p "$work/bin"
@@ -660,6 +660,40 @@ set +e
 set -e
 check_status "a bls link reports a missing path as bls" 1 "$status"
 contains "a bls link names bls in its error" "bls: cannot access" "$(cat "$work/err.txt")"
+
+
+# --- -q/-v/-z, verbose output and per-file -i/-n ------------------------------
+check "bhead -q prints no headers for two files" $'a\none' "$("$BIN" bhead -q -n 1 "$work/five.txt" "$work/two.txt")"
+check "bhead -v prints a header for one file" $'==> '"$work"$'/five.txt <==\na' "$("$BIN" bhead -v -n 1 "$work/five.txt")"
+check "btail -q prints no headers for two files" $'e\ntwo' "$("$BIN" btail -q -n 1 "$work/five.txt" "$work/two.txt")"
+check "btail -v prints a header for one file" $'==> '"$work"$'/five.txt <==\ne' "$("$BIN" btail -v -n 1 "$work/five.txt")"
+printf 'a\0b\0c\0' > "$work/nul.dat"
+check "bhead -z -n 2 counts NUL records" "a b " "$("$BIN" bhead -z -n 2 "$work/nul.dat" | tr '\0' ' ')"
+check "btail -z -n 1 counts NUL records" "c " "$("$BIN" btail -z -n 1 "$work/nul.dat" | tr '\0' ' ')"
+check "bhead -z -n -1 drops the last record" "a b " "$("$BIN" bhead -z -n -1 "$work/nul.dat" | tr '\0' ' ')"
+check "btail -z -n +2 starts at the second record" "b c " "$("$BIN" btail -z -n +2 "$work/nul.dat" | tr '\0' ' ')"
+check "bhead -z from standard input" "x " "$(printf 'x\0y\0' | "$BIN" bhead -z -n 1 | tr '\0' ' ')"
+contains "bhead --help mentions -q and -z" "-q  never print a header" "$("$BIN" bhead --help)"
+contains "btail --help mentions -z" "-z  NUL-terminated records" "$("$BIN" btail --help)"
+printf 'one\n' > "$work/v1.txt"
+printf 'two\n' > "$work/v2.txt"
+check "brm -v names every removed path" $'removed '"'"$work"'/v1.txt'"'"$'\nremoved '"'"$work"'/v2.txt'"'"'' "$("$BIN" brm -v "$work/v1.txt" "$work/v2.txt")"
+printf 'c\n' > "$work/v3.txt"
+check "bcp -v names the copy" "copied '$work/v3.txt' -> '$work/v4.txt'" "$("$BIN" bcp -v "$work/v3.txt" "$work/v4.txt")"
+check "bmv -v names the rename" "renamed '$work/v4.txt' -> '$work/v5.txt'" "$("$BIN" bmv -v "$work/v4.txt" "$work/v5.txt")"
+mkdir -p "$work/treeA/sub" "$work/treeB/treeA"
+printf 'new\n' > "$work/treeA/keep.txt"
+printf 'fresh\n' > "$work/treeA/extra.txt"
+printf 'old\n' > "$work/treeB/treeA/keep.txt"
+"$BIN" bcp -rn "$work/treeA" "$work/treeB"
+check "bcp -rn keeps an existing file in the tree" "old" "$(cat "$work/treeB/treeA/keep.txt")"
+check "bcp -rn still copies the new file" "fresh" "$(cat "$work/treeB/treeA/extra.txt")"
+printf 'n\nn\n' | "$BIN" bcp -ri "$work/treeA" "$work/treeB" 2>"$work/err.txt"
+contains "bcp -ri asks for each file in the tree" "bcp: overwrite '$work/treeB/treeA/keep.txt'?" "$(cat "$work/err.txt")"
+contains "bcp -ri asks again for the second file" "bcp: overwrite '$work/treeB/treeA/extra.txt'?" "$(cat "$work/err.txt")"
+check "bcp -ri keeps the file on no" "old" "$(cat "$work/treeB/treeA/keep.txt")"
+printf 'y\ny\n' | "$BIN" bcp -ri "$work/treeA" "$work/treeB" 2>/dev/null
+check "bcp -ri replaces on yes" "new" "$(cat "$work/treeB/treeA/keep.txt")"
 
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

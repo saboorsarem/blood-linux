@@ -94,24 +94,24 @@ pub fn touch_one(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
-/// `brm [-f] [-i] [-r] <path>...` — remove files. `-f` ignores missing paths, `-i` asks before
-/// each removal, `-r` removes directory trees.
+/// `brm [-f] [-i] [-r] [-v] <path>...` — remove files. `-f` ignores missing paths, `-i` asks before
+/// each removal, `-r` removes directory trees, `-v` prints `removed 'path'` for each path that went.
 pub fn cmd_rm(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let a = parse_rm_args(args)
     if a.paths.len() == 0 {
         if a.force { return 0u8 }
-        err("usage: blood-linux brm [-fir] <path>...\n")
+        err("usage: blood-linux brm [-firv] <path>...\n")
         return 2u8
     }
     let failed = false
     for i in 0..a.paths.len() {
-        if !rm_one(a.paths[i].clone(), a.force, a.interactive, a.recursive) { failed = true }
+        if !rm_one(a.paths[i].clone(), a.force, a.interactive, a.recursive, a.verbose) { failed = true }
     }
     if failed { 1u8 } else { 0u8 }
 }
 
 /// Removes one path under the given flags; prints the error and answers `false` when it cannot.
-priv fn rm_one(path: str, force: bool, interactive: bool, recursive: bool) -> bool
+priv fn rm_one(path: str, force: bool, interactive: bool, recursive: bool, verbose: bool) -> bool
     needs { std.sys.Fs, std.sys.Stdio } {
     let st = lstat_opt(path)
     if st is .None {
@@ -140,11 +140,13 @@ priv fn rm_one(path: str, force: bool, interactive: bool, recursive: bool) -> bo
             err("brm: cannot remove '${path}'\n")
             return false
         } }
+        if verbose { out("removed '${path}'\n") }
         return true
     }
     std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => {
         err("brm: cannot remove '${path}'\n")
         return false
     } }
+    if verbose { out("removed '${path}'\n") }
     true
 }

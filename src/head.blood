@@ -12,12 +12,13 @@ pub fn cmd_head(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         return 2u8
     }
     let paths = source_paths(a.paths)
-    let headers = paths.len() > 1
+    let headers = (paths.len() > 1 || a.verbose) && !a.quiet
+    let delim = if a.nul { 0u8 } else { 10u8 }
     let failed = false
     for i in 0..paths.len() {
         let name = paths[i].clone()
         let header = if headers { source_label(name) } else { "" }
-        if !head_one(name, a.count, a.bytes, a.sign is .Drop, header, i > 0) { failed = true }
+        if !head_one(name, a.count, a.bytes, a.sign is .Drop, delim, header, i > 0) { failed = true }
     }
     if failed { 1u8 } else { 0u8 }
 }
@@ -33,12 +34,13 @@ pub fn cmd_tail(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         return 2u8
     }
     let paths = source_paths(a.paths)
-    let headers = paths.len() > 1
+    let headers = (paths.len() > 1 || a.verbose) && !a.quiet
+    let delim = if a.nul { 0u8 } else { 10u8 }
     let failed = false
     for i in 0..paths.len() {
         let name = paths[i].clone()
         let header = if headers { source_label(name) } else { "" }
-        if !tail_one(name, a.count, a.bytes, a.sign is .From, header, i > 0) { failed = true }
+        if !tail_one(name, a.count, a.bytes, a.sign is .From, delim, header, i > 0) { failed = true }
     }
     if failed { 1u8 } else { 0u8 }
 }
@@ -74,11 +76,11 @@ priv fn show_header(header: str, blank: bool) needs { std.sys.Stdio } {
 /// the sign was `-N`, which drops the last `N`. Prints `header` before the content, preceded by a
 /// blank line when `blank` is set, and only once the source opened — a missing file shows no
 /// header, as GNU `head` does not. `false` when a read or open failed.
-priv fn head_one(name: str, count: u64, bytes: bool, drop: bool, header: str, blank: bool) -> bool
+priv fn head_one(name: str, count: u64, bytes: bool, drop: bool, delim: u8, header: str, blank: bool) -> bool
     needs { std.sys.Fs, std.sys.Stdio } {
     if is_stdin(name) {
         show_header(header, blank)
-        return head_stdin(count, bytes, drop)
+        return head_stdin(count, bytes, drop, delim)
     }
     let fd = std.sys.Fs.open(name, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
         err("bhead: cannot read '${name}'\n")
@@ -97,7 +99,7 @@ priv fn head_one(name: str, count: u64, bytes: bool, drop: bool, header: str, bl
             } }
             if n == 0u64 { break }
             lag.push_bytes(chunk.view_of())
-            let cut = drop_cut(lag.view_of(), count, bytes)
+            let cut = drop_cut(lag.view_of(), count, bytes, delim)
             if cut > 0u64 { write_bytes(lag.view_of()[0..cut]) }
             lag = keep_from(lag, cut)
         }
@@ -111,7 +113,7 @@ priv fn head_one(name: str, count: u64, bytes: bool, drop: bool, header: str, bl
                 break
             } }
             if n == 0u64 { break }
-            let span = head_span(chunk.view_of(), count - seen, bytes)
+            let span = head_span(chunk.view_of(), count - seen, bytes, delim)
             if span.take > 0u64 { write_bytes(chunk.view_of()[0..span.take]) }
             seen += span.consumed
             if span.short { break }
@@ -122,7 +124,7 @@ priv fn head_one(name: str, count: u64, bytes: bool, drop: bool, header: str, bl
 }
 
 /// The same for standard input.
-priv fn head_stdin(count: u64, bytes: bool, drop: bool) -> bool needs { std.sys.Stdio } {
+priv fn head_stdin(count: u64, bytes: bool, drop: bool, delim: u8) -> bool needs { std.sys.Stdio } {
     let ok = true
     if drop {
         let lag = std.bytes.Bytes.new()
@@ -135,7 +137,7 @@ priv fn head_stdin(count: u64, bytes: bool, drop: bool) -> bool needs { std.sys.
             } }
             if n == 0u64 { break }
             lag.push_bytes(chunk.view_of())
-            let cut = drop_cut(lag.view_of(), count, bytes)
+            let cut = drop_cut(lag.view_of(), count, bytes, delim)
             if cut > 0u64 { write_bytes(lag.view_of()[0..cut]) }
             lag = keep_from(lag, cut)
         }
@@ -149,7 +151,7 @@ priv fn head_stdin(count: u64, bytes: bool, drop: bool) -> bool needs { std.sys.
                 break
             } }
             if n == 0u64 { break }
-            let span = head_span(chunk.view_of(), count - seen, bytes)
+            let span = head_span(chunk.view_of(), count - seen, bytes, delim)
             if span.take > 0u64 { write_bytes(chunk.view_of()[0..span.take]) }
             seen += span.consumed
             if span.short { break }
@@ -162,11 +164,11 @@ priv fn head_stdin(count: u64, bytes: bool, drop: bool) -> bool needs { std.sys.
 /// everything from line (or byte) `count` on. `header` and `blank` work as in `head_one`: the
 /// header appears once the source opened, so a missing file shows none. `false` when a read or
 /// open failed.
-priv fn tail_one(name: str, count: u64, bytes: bool, from: bool, header: str, blank: bool) -> bool
+priv fn tail_one(name: str, count: u64, bytes: bool, from: bool, delim: u8, header: str, blank: bool) -> bool
     needs { std.sys.Fs, std.sys.Stdio } {
     if is_stdin(name) {
         show_header(header, blank)
-        return tail_stdin(count, bytes, from)
+        return tail_stdin(count, bytes, from, delim)
     }
     let fd = std.sys.Fs.open(name, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
         err("btail: cannot read '${name}'\n")
@@ -195,12 +197,12 @@ priv fn tail_one(name: str, count: u64, bytes: bool, from: bool, header: str, bl
                     dropped = skip
                 }
             } else {
-                match head_stop(data, need) {
+                match head_stop(data, need, delim) {
                     .Some(cut) => {
                         write_bytes(data[cut..data.len()])
                         dropped = skip
                     },
-                    .None => dropped += count_newlines(data),
+                    .None => dropped += count_delims(data, delim),
                 }
             }
         }
@@ -215,7 +217,7 @@ priv fn tail_one(name: str, count: u64, bytes: bool, from: bool, header: str, bl
             } }
             if n == 0u64 { break }
             kept.push_bytes(chunk.view_of())
-            kept = trim_tail(kept, count, bytes)
+            kept = trim_tail(kept, count, bytes, delim)
         }
         write_bytes(kept.view_of())
     }
@@ -224,10 +226,10 @@ priv fn tail_one(name: str, count: u64, bytes: bool, from: bool, header: str, bl
 }
 
 /// The same for standard input.
-priv fn tail_stdin(count: u64, bytes: bool, from: bool) -> bool needs { std.sys.Stdio } {
+priv fn tail_stdin(count: u64, bytes: bool, from: bool, delim: u8) -> bool needs { std.sys.Stdio } {
     let ok = true
     if from {
-        return tail_from_stdin(posix_skip_lines(count, bytes), bytes)
+        return tail_from_stdin(posix_skip_lines(count, bytes), bytes, delim)
     }
     let kept = std.bytes.Bytes.new()
     loop {
@@ -239,7 +241,7 @@ priv fn tail_stdin(count: u64, bytes: bool, from: bool) -> bool needs { std.sys.
         } }
         if n == 0u64 { break }
         kept.push_bytes(chunk.view_of())
-        kept = trim_tail(kept, count, bytes)
+        kept = trim_tail(kept, count, bytes, delim)
     }
     write_bytes(kept.view_of())
     ok
@@ -253,7 +255,7 @@ pub fn posix_skip_lines(count: u64, bytes: bool) -> u64 {
 }
 
 /// Streams standard input after dropping `skip` lines (`bytes`: `skip` bytes).
-priv fn tail_from_stdin(skip: u64, bytes: bool) -> bool needs { std.sys.Stdio } {
+priv fn tail_from_stdin(skip: u64, bytes: bool, delim: u8) -> bool needs { std.sys.Stdio } {
     let dropped: u64 = 0
     loop {
         let chunk = std.bytes.Bytes.new()
@@ -273,12 +275,12 @@ priv fn tail_from_stdin(skip: u64, bytes: bool) -> bool needs { std.sys.Stdio } 
                 dropped = skip
             }
         } else {
-            match head_stop(data, need) {
+            match head_stop(data, need, delim) {
                 .Some(cut) => {
                     write_bytes(data[cut..data.len()])
                     dropped = skip
                 },
-                .None => dropped += count_newlines(data),
+                .None => dropped += count_delims(data, delim),
             }
         }
     }
@@ -287,12 +289,12 @@ priv fn tail_from_stdin(skip: u64, bytes: bool) -> bool needs { std.sys.Stdio } 
 
 /// The length in bytes of the first `count` lines of `data` that stay when the last `count` lines
 /// are dropped (`bytes`: the number of bytes to drop from the front of the remainder).
-pub fn drop_cut(data: [u8], count: u64, bytes: bool) -> u64 {
+pub fn drop_cut(data: [u8], count: u64, bytes: bool, delim: u8) -> u64 {
     if bytes {
         if data.len() > count { return data.len() - count }
         return 0u64
     }
-    tail_start(data, count)
+    tail_start(data, count, delim)
 }
 
 /// `buf` without its first `cut` bytes.
@@ -306,16 +308,16 @@ pub fn keep_from(move buf: std.bytes.Bytes, cut: u64) -> std.bytes.Bytes {
 
 /// The offset where the last `count` lines of `data` begin. A trailing newline does not count as
 /// an extra empty line, so `tail -n 1` of `"a\nb\n"` is `"b\n"`.
-pub fn tail_start(data: [u8], count: u64) -> u64 {
+pub fn tail_start(data: [u8], count: u64, delim: u8) -> u64 {
     if count == 0u64 { return data.len() }
     let end: u64 = data.len()
     let mut_end = end
-    if mut_end > 0 && data[mut_end - 1] == 10u8 { mut_end -= 1 }
+    if mut_end > 0 && data[mut_end - 1] == delim { mut_end -= 1 }
     let seen: u64 = 0
     let pos = mut_end
     while pos > 0 {
         pos -= 1
-        if data[pos] == 10u8 {
+        if data[pos] == delim {
             seen += 1u64
             if seen == count { return pos + 1u64 }
         }
@@ -323,20 +325,20 @@ pub fn tail_start(data: [u8], count: u64) -> u64 {
     0u64
 }
 
-/// How many newline bytes `data` holds.
-pub fn count_newlines(data: [u8]) -> u64 {
+/// How many delimiter bytes (newline, or NUL under `-z`) `data` holds.
+pub fn count_delims(data: [u8], delim: u8) -> u64 {
     let n: u64 = 0
-    for i in 0..data.len() { if data[i] == 10u8 { n += 1u64 } }
+    for i in 0..data.len() { if data[i] == delim { n += 1u64 } }
     n
 }
 
 /// Where a chunk of `want` more lines ends when the limit falls inside it: `.Some(cut)` is the
 /// offset just past the `want`th newline, `.None` when the chunk holds fewer than `want` lines.
-pub fn head_stop(data: [u8], want: u64) -> Option<u64> {
+pub fn head_stop(data: [u8], want: u64, delim: u8) -> Option<u64> {
     if want == 0u64 { return .Some(0u64) }
     let seen: u64 = 0
     for i in 0..data.len() {
-        if data[i] == 10u8 {
+        if data[i] == delim {
             seen += 1u64
             if seen == want { return .Some(i + 1u64) }
         }
@@ -354,24 +356,24 @@ pub struct HeadSpan {
 
 /// The slice of `data` that `bhead` writes when `want` lines (or bytes) are still owed.
 /// `short` is true when the limit falls inside this chunk, so the copy can stop after it.
-pub fn head_span(data: [u8], want: u64, bytes: bool) -> HeadSpan {
+pub fn head_span(data: [u8], want: u64, bytes: bool, delim: u8) -> HeadSpan {
     if want == 0u64 { return HeadSpan {} }
     if bytes {
         if data.len() <= want { return HeadSpan { take: data.len(), consumed: data.len(), short: data.len() == want } }
         return HeadSpan { take: want, consumed: want, short: true }
     }
-    match head_stop(data, want) {
+    match head_stop(data, want, delim) {
         .Some(cut) => HeadSpan { take: cut, consumed: want, short: true },
-        .None => HeadSpan { take: data.len(), consumed: count_newlines(data), short: false },
+        .None => HeadSpan { take: data.len(), consumed: count_delims(data, delim), short: false },
     }
 }
 
 /// What `btail` keeps of `buf` after a chunk was appended: the last `count` lines, or the last
 /// `count` bytes. The retained prefix is dropped so the buffer never grows past the tail.
-pub fn trim_tail(move buf: std.bytes.Bytes, count: u64, bytes: bool) -> std.bytes.Bytes {
+pub fn trim_tail(move buf: std.bytes.Bytes, count: u64, bytes: bool, delim: u8) -> std.bytes.Bytes {
     let len = buf.len()
     if count == 0u64 { return std.bytes.Bytes.new() }
-    let keep = if bytes { count } else { len - tail_start(buf.view_of(), count) }
+    let keep = if bytes { count } else { len - tail_start(buf.view_of(), count, delim) }
     if keep >= len { return buf }
     let out = std.bytes.Bytes.new()
     out.push_bytes(buf.view_of()[len - keep..len])

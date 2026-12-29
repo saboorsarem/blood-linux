@@ -109,14 +109,14 @@ pub fn tool_usage(tool: str) -> str {
     if tool == "becho" { return "usage: blood-linux becho [-n] [text...]\n" }
     if tool == "bstat" { return "usage: blood-linux bstat <file...>\n" }
     if tool == "bwc" { return "usage: blood-linux bwc [-l] [-w] [-c] [file...]\n" }
-    if tool == "bhead" { return "usage: blood-linux bhead [-n N] [-c N] [file]...\n" }
-    if tool == "btail" { return "usage: blood-linux btail [-n N] [-c N] [file]...\n" }
+    if tool == "bhead" { return "usage: blood-linux bhead [-n N] [-c N] [-qvz] [file]...\n" }
+    if tool == "btail" { return "usage: blood-linux btail [-n N] [-c N] [-qvz] [file]...\n" }
     if tool == "bmkdir" { return "usage: blood-linux bmkdir [-p] <directory>...\n" }
     if tool == "brmdir" { return "usage: blood-linux brmdir <directory>...\n" }
     if tool == "btouch" { return "usage: blood-linux btouch <file>...\n" }
-    if tool == "brm" { return "usage: blood-linux brm [-f] [-i] [-r] <path>...\n" }
-    if tool == "bcp" { return "usage: blood-linux bcp [-r] [-i] [-n] <source> <destination>\n" }
-    if tool == "bmv" { return "usage: blood-linux bmv [-i] [-n] <source> <destination>\n" }
+    if tool == "brm" { return "usage: blood-linux brm [-f] [-i] [-r] [-v] <path>...\n" }
+    if tool == "bcp" { return "usage: blood-linux bcp [-r] [-i] [-n] [-v] <source> <destination>\n" }
+    if tool == "bmv" { return "usage: blood-linux bmv [-i] [-n] [-v] <source> <destination>\n" }
     if tool == "bdirname" { return "usage: blood-linux bdirname <path>...\n" }
     if tool == "bbasename" { return "usage: blood-linux bbasename <path>...\n" }
     if tool == "benv" { return "usage: blood-linux benv [name...]   (exits 1 when a named variable is unset)\n" }
@@ -159,12 +159,14 @@ pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
         out("  -c N  print the first N bytes; the source streams, the copy stops at the limit\n")
         out("  -n -N  print all but the last N lines (-c -N: all but the last N bytes)\n")
         out("  several files each get a ==> name <== header\n")
+        out("  -q  never print a header   -v  always print one   -z  NUL-terminated records\n")
     }
     if tool == "btail" {
         out("  -n N  print the last N lines (default 10); -nN also works\n")
         out("  -c N  print the last N bytes; only the tail is held in memory\n")
         out("  -n +N  start at line N (-c +N: byte N), counted from 1\n")
         out("  several files each get a ==> name <== header\n")
+        out("  -q  never print a header   -v  always print one   -z  NUL-terminated records\n")
     }
     if tool == "bmkdir" {
         out("  -p  create missing parents and accept an existing directory\n")
@@ -177,14 +179,17 @@ pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
     }
     if tool == "brm" {
         out("  -f  ignore missing paths   -i  ask first   -r  remove directory trees\n")
+        out("  -v  print removed 'path' for every path that went\n")
     }
     if tool == "bcp" {
         out("  -r  copy a directory tree; symlinks are not followed\n")
         out("  -n  never replace an existing destination   -i  ask before replacing it\n")
+        out("  -v  print every file copied\n")
     }
     if tool == "bmv" {
         out("  renames in one step; a destination directory receives the source\n")
         out("  -n  never replace an existing destination   -i  ask before replacing it\n")
+        out("  -v  print every file renamed\n")
     }
     if tool == "bdirname" {
         out("  a/b gives a, a bare name gives ., /a gives /\n")
@@ -215,14 +220,14 @@ pub fn print_help() needs { std.sys.Stdio } {
     out("  becho [-n] [text...]             print text\n")
     out("  bstat <file...>                  file details\n")
     out("  bwc [-lwc] [file...]             count lines, words and bytes\n")
-    out("  bhead [-n N] [-c N] [file]...    first lines or bytes\n")
-    out("  btail [-n N] [-c N] [file]...    last lines or bytes\n")
+    out("  bhead [-n N] [-c N] [-qvz] [file]...  first lines or bytes\n")
+    out("  btail [-n N] [-c N] [-qvz] [file]...  last lines or bytes\n")
     out("  bmkdir [-p] <dir>...             create directories\n")
     out("  brmdir <dir>...                  remove empty directories\n")
     out("  btouch <file>...                 create a file or bump its times\n")
-    out("  brm [-fir] <path>...             remove files\n")
-    out("  bcp [-rin] <src> <dst>           copy a file or tree\n")
-    out("  bmv [-in] <src> <dst>            rename a file or directory\n")
+    out("  brm [-firv] <path>...            remove files\n")
+    out("  bcp [-rinv] <src> <dst>          copy a file or tree\n")
+    out("  bmv [-inv] <src> <dst>           rename a file or directory\n")
     out("  bdirname <path>...               directory part of a path\n")
     out("  bbasename <path>...              last component of a path\n")
     out("  benv [name...]                   environment variables\n")

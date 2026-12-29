@@ -271,6 +271,12 @@ pub struct LinesArgs {
     pub count: u64 = 10u64
     pub bytes: bool = false
     pub sign: CountSign = .Plain
+    /// `-z`: lines are NUL-terminated records instead of newline-terminated ones.
+    pub nul: bool = false,
+    /// `-q`: never print a `==> name <==` header, even for several files.
+    pub quiet: bool = false,
+    /// `-v`: always print a header, even for one file.
+    pub verbose: bool = false,
     pub paths: Vec<str> = []
     pub usage_error: bool = false
 }
@@ -285,6 +291,9 @@ pub fn parse_lines_args(args: [str]) -> LinesArgs {
     while i < args.len() {
         let a = args[i].clone()
         if !end_flags && a == "--" { end_flags = true; i += 1; continue }
+        if !end_flags && (a == "-z" || a == "--zero-terminated") { r.nul = true; i += 1; continue }
+        if !end_flags && (a == "-q" || a == "--quiet" || a == "--silent") { r.quiet = true; i += 1; continue }
+        if !end_flags && (a == "-v" || a == "--verbose") { r.verbose = true; i += 1; continue }
         if !end_flags && (a == "-n" || a == "--lines") {
             if i + 1 >= args.len() { r.usage_error = true; return r }
             let spec = parse_count_spec(args[i + 1].clone()) ?? { r.usage_error = true; return r }
@@ -396,6 +405,8 @@ pub struct MoveArgs {
     pub recursive: bool = false
     pub interactive: bool = false
     pub no_clobber: bool = false
+    /// `-v`: name every file that was copied or renamed.
+    pub verbose: bool = false,
     pub paths: Vec<str> = []
     pub usage_error: bool = false
     /// The first flag that was not recognised, so the command can name it.
@@ -416,6 +427,7 @@ pub fn parse_move_args(args: [str], allow_recursive: bool) -> MoveArgs {
             if name == "recursive" && allow_recursive { r.recursive = true }
             else if name == "interactive" { r.interactive = true }
             else if name == "no-clobber" { r.no_clobber = true }
+            else if name == "verbose" { r.verbose = true }
             else if name == "force" { }
             else { r.bad_flag = a; return r }
             continue
@@ -429,6 +441,7 @@ pub fn parse_move_args(args: [str], allow_recursive: bool) -> MoveArgs {
                 }
                 else if c == 'i' { r.interactive = true }
                 else if c == 'n' { r.no_clobber = true }
+                else if c == 'v' { r.verbose = true }
                 else if c == 'f' { }
                 else { r.bad_flag = a; return r }
             }
@@ -475,6 +488,8 @@ pub struct RmArgs {
     pub interactive: bool = false
     /// `-r`: remove directory trees.
     pub recursive: bool = false
+    /// `-v`: print `removed 'path'` for every path that went.
+    pub verbose: bool = false,
     pub paths: Vec<str> = []
 }
 
@@ -490,6 +505,7 @@ pub fn parse_rm_args(args: [str]) -> RmArgs {
             if name == "force" { r.force = true }
             else if name == "interactive" { r.interactive = true }
             else if name == "recursive" { r.recursive = true }
+            else if name == "verbose" { r.verbose = true }
             continue
         }
         if !end_flags && a.starts_with("-") && a.len() > 1 {
@@ -498,6 +514,7 @@ pub fn parse_rm_args(args: [str]) -> RmArgs {
                 if ch == 'f' { r.force = true }
                 else if ch == 'i' { r.interactive = true }
                 else if ch == 'r' { r.recursive = true }
+                else if ch == 'v' { r.verbose = true }
             }
             continue
         }

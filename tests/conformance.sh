@@ -132,6 +132,53 @@ printf 'n
 ' | mv -i mv-n-src.txt mv-n-dst.txt >/dev/null 2>&1
 same "bmv -i keeps the destination on no" "$(cat mv-n-dst.txt)" "old"
 
+# --- header control, NUL records, odd names, symlinks, permissions ------------
+same "bhead -q two files" "$(ours bhead -q -n 1 lines.txt words.txt)" "$(ref head -q -n 1 lines.txt words.txt)"
+same "bhead -v one file" "$(ours bhead -v -n 1 lines.txt)" "$(ref head -v -n 1 lines.txt)"
+same "btail -q two files" "$(ours btail -q -n 1 lines.txt words.txt)" "$(ref tail -q -n 1 lines.txt words.txt)"
+same "btail -v one file" "$(ours btail -v -n 1 lines.txt)" "$(ref tail -v -n 1 lines.txt)"
+printf 'a\0b\0c\0' > nul.dat
+same "bhead -z -n 2" "$(ours bhead -z -n 2 nul.dat | od -An -c)" "$(ref head -z -n 2 nul.dat | od -An -c)"
+same "btail -z -n 1" "$(ours btail -z -n 1 nul.dat | od -An -c)" "$(ref tail -z -n 1 nul.dat | od -An -c)"
+same "bhead -z -n -1" "$(ours bhead -z -n -1 nul.dat | od -An -c)" "$(ref head -z -n -1 nul.dat | od -An -c)"
+same "btail -z -n +2" "$(ours btail -z -n +2 nul.dat | od -An -c)" "$(ref tail -z -n +2 nul.dat | od -An -c)"
+same "bhead -z -c 3" "$(ours bhead -z -c 3 nul.dat | od -An -c)" "$(ref head -z -c 3 nul.dat | od -An -c)"
+printf 'with space\n' > "a file with spaces.txt"
+printf 'dash\n' > ./-leading-dash.txt
+printf 'dots\n' > ".hidden font.txt"
+mkdir -p odd-names
+printf 'x\n' > "odd-names/name with space.txt"
+printf 'x\n' > "odd-names/name'quote.txt"
+printf 'x\n' > "odd-names/-leading.txt"
+same "bcat of a name with spaces" "$(ours bcat "a file with spaces.txt")" "$(ref cat "a file with spaces.txt")"
+same "bcat of a hidden name" "$(ours bcat ".hidden font.txt")" "$(ref cat ".hidden font.txt")"
+same "bcat -- of a leading dash" "$(ours bcat -- ./-leading-dash.txt)" "$(ref cat -- ./-leading-dash.txt)"
+same "bls of odd names" "$(ours bls odd-names | sort)" "$(ref ls odd-names | sort)"
+same "bls -a of odd names" "$(ours bls -a odd-names | sort)" "$(ref ls -a odd-names | sort)"
+same "bls -F of odd names" "$(ours bls -F odd-names | sort)" "$(ref ls -F odd-names | sort)"
+same "bwc of a name with spaces" "$(ours bwc "a file with spaces.txt" | awk '{print $1, $2, $3}')" "$(ref wc "a file with spaces.txt" | awk '{print $1, $2, $3}')"
+mkdir -p empty-dir
+same "bls of an empty directory" "$(ours bls empty-dir | wc -l)" "$(ref ls empty-dir | wc -l)"
+same "bls -a of an empty directory" "$(ours bls -a empty-dir | sort | tr '\n' ' ')" "$(ref ls -a empty-dir | sort | tr '\n' ' ')"
+mkdir -p links-dir
+printf 'target\n' > links-dir/real.txt
+ln -sf real.txt links-dir/soft.txt
+ln -sf nowhere links-dir/dangling.txt
+same "bls -F of a directory with symlinks" "$(ours bls -F links-dir | sort)" "$(ref ls -F links-dir | sort)"
+same "bls of a directory with symlinks" "$(ours bls links-dir | sort)" "$(ref ls links-dir | sort)"
+same "bcat of a dangling link exits alike" "$(status_of "$BIN" bcat links-dir/dangling.txt)" "$(status_of cat links-dir/dangling.txt)"
+status_is "bls of a missing directory exits 1" 1 "$(status_of "$BIN" bls no-such-dir)"
+same "bstat of a missing path" "$(status_of "$BIN" bstat no-such-file)" "$(status_of stat no-such-file 2>/dev/null)"
+printf 'secret\n' > locked.txt
+chmod 000 locked.txt
+if [ "$(id -u)" -ne 0 ]; then
+    same "bcat of an unreadable file exits alike" "$(status_of "$BIN" bcat locked.txt)" "$(status_of cat locked.txt)"
+    same "bcat of an unreadable file prints nothing" "$(ours bcat locked.txt | wc -c)" "$(ref cat locked.txt | wc -c)"
+    same "bls of an unreadable directory exits alike" "$(status_of "$BIN" bls locked-dir)" "$(status_of ls locked-dir)"
+fi
+chmod 755 locked-dir
+chmod 644 locked.txt
+
 # --- bls vs ls (short forms compare byte for byte) ---------------------------
 same "bls plain" "$(ours bls listing | sort)" "$(ref ls listing | sort)"
 same "bls current directory" "$(ours bls | sort)" "$(ref ls | sort)"

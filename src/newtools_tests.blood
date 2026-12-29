@@ -50,12 +50,12 @@ test "wc_feed splits words across chunks and counts bytes" {
 
 test "bhead and btail slice by lines" {
     let data: [u8] = b"one\ntwo\nthree\nfour\n"
-    assert tail_start(data, 1u64) == 14u64
-    assert tail_start(data, 2u64) == 8u64
-    assert tail_start(data, 0u64) == 19u64
-    assert tail_start(data, 99u64) == 0u64
+    assert tail_start(data, 1u64, 10u8) == 14u64
+    assert tail_start(data, 2u64, 10u8) == 8u64
+    assert tail_start(data, 0u64, 10u8) == 19u64
+    assert tail_start(data, 99u64, 10u8) == 0u64
     let no_newline: [u8] = b"a\nb"
-    assert tail_start(no_newline, 1u64) == 2u64
+    assert tail_start(no_newline, 1u64, 10u8) == 2u64
 }
 
 test "bhead prints the first lines of standard input" {
@@ -82,10 +82,10 @@ test "btail prints the last lines of a file and of standard input" {
 test "bhead and btail report bad flags and missing files" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         assert cmd_head(["-x"]) == 2u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bhead [-n N] [-c N] [file]...\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bhead [-n N] [-c N] [-qvz] [file]...\n"
         std.sys.Stdio.Capture.clear_stderr()
         assert cmd_tail(["-n"]) == 2u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux btail [-n N] [-c N] [file]...\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux btail [-n N] [-c N] [-qvz] [file]...\n"
         std.sys.Stdio.Capture.clear_stderr()
         assert cmd_head(["/missing"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bhead: cannot read '/missing'\n"
@@ -212,37 +212,37 @@ test "classify_mark names directories, links and executables" {
 
 test "head_span and trim_tail bound each chunk" {
     let data: [u8] = b"one\ntwo\nthree\n"
-    let cut = head_span(data, 2u64, false)
+    let cut = head_span(data, 2u64, false, 10u8)
     assert cut.take == 8u64
     assert cut.consumed == 2u64
     assert cut.short
-    let all = head_span(data, 9u64, false)
+    let all = head_span(data, 9u64, false, 10u8)
     assert all.take == 14u64
     assert all.consumed == 3u64
     assert !all.short
-    let none = head_span(data, 0u64, false)
+    let none = head_span(data, 0u64, false, 10u8)
     assert none.take == 0u64
     assert !none.short
-    let three = head_span(data, 3u64, true)
+    let three = head_span(data, 3u64, true, 10u8)
     assert three.take == 3u64
     assert three.short
-    let every = head_span(data, 99u64, true)
+    let every = head_span(data, 99u64, true, 10u8)
     assert every.take == 14u64
     assert !every.short
-    assert count_newlines(data) == 3u64
-    assert head_stop(data, 1u64) == .Some(4u64)
-    assert head_stop(data, 9u64) == .None
+    assert count_delims(data, 10u8) == 3u64
+    assert head_stop(data, 1u64, 10u8) == .Some(4u64)
+    assert head_stop(data, 9u64, 10u8) == .None
     let buf = std.bytes.Bytes.new()
     buf.push_bytes(b"one\ntwo\nthree\n")
-    let kept = trim_tail(move buf, 2u64, false)
+    let kept = trim_tail(move buf, 2u64, false, 10u8)
     assert std.text.from_utf8_lossy(kept.view_of()) == "two\nthree\n"
     let buf2 = std.bytes.Bytes.new()
     buf2.push_bytes(b"abcdef")
-    let bytes_kept = trim_tail(move buf2, 2u64, true)
+    let bytes_kept = trim_tail(move buf2, 2u64, true, 10u8)
     assert std.text.from_utf8_lossy(bytes_kept.view_of()) == "ef"
     let buf3 = std.bytes.Bytes.new()
     buf3.push_bytes(b"abc")
-    assert trim_tail(move buf3, 0u64, false).len() == 0u64
+    assert trim_tail(move buf3, 0u64, false, 10u8).len() == 0u64
 }
 
 test "bhead and btail slice by bytes with -c" {
@@ -443,5 +443,100 @@ test "a double dash ends the flags in the path tools" {
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_basename(["--", "a/b"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "b\n"
+    }
+}
+
+test "bhead -q suppresses headers and -v prints one for a single file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/one.txt", "1\n2\n")?
+        std.sys.write_text("/two.txt", "3\n4\n")?
+        assert cmd_head(["-q", "-n", "1", "/one.txt", "/two.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "1\n3\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["-n", "1", "-v", "/one.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "==> /one.txt <==\n2\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_head(["-v", "-n", "1", "/one.txt", "/two.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "==> /one.txt <==\n1\n\n==> /two.txt <==\n3\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["--quiet", "-n", "1", "/one.txt", "/two.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "2\n4\n"
+    }
+}
+
+test "bhead and btail count NUL-terminated records under -z" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/nul.dat", "a\u{0}b\u{0}c\u{0}")?
+        assert cmd_head(["-z", "-n", "2", "/nul.dat"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\u{0}b\u{0}"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["-z", "-n", "1", "/nul.dat"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "c\u{0}"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_head(["-z", "-n", "-1", "/nul.dat"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\u{0}b\u{0}"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["-z", "-n", "+2", "/nul.dat"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "b\u{0}c\u{0}"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_head(["-z", "-c", "3", "/nul.dat"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\u{0}b"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("x\u{0}y\u{0}")
+        assert cmd_head(["-z", "-n", "1"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "x\u{0}"
+    }
+}
+
+test "brm -v prints every path it removed" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/a.txt", "a\n")?
+        std.sys.write_text("/b.txt", "b\n")?
+        assert cmd_rm(["-v", "/a.txt", "/b.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "removed '/a.txt'\nremoved '/b.txt'\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert lstat_opt("/a.txt") is .None
+        assert cmd_rm([]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux brm [-firv] <path>...\n"
+    }
+}
+
+test "bcp and bmv name every file they move under -v" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/src.txt", "s\n")?
+        assert cmd_cp(["-v", "/src.txt", "/copy.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "copied '/src.txt' -> '/copy.txt'\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_mv(["-v", "/copy.txt", "/moved.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "renamed '/copy.txt' -> '/moved.txt'\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Fs.create_dir("/tree")?
+        std.sys.write_text("/tree/one.txt", "1\n")?
+        assert cmd_cp(["-rv", "/tree", "/tree2"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("copied '/tree/one.txt' -> '/tree2/one.txt'")
+    }
+}
+
+test "bcp -r honours -n and -i for every file inside the tree" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/src")?
+        std.sys.write_text("/src/keep.txt", "new\n")?
+        std.sys.write_text("/src/only.txt", "added\n")?
+        std.sys.Fs.create_dir("/dst")?
+        std.sys.Fs.create_dir("/dst/src")?
+        std.sys.write_text("/dst/src/keep.txt", "old\n")?
+        assert cmd_cp(["-rn", "/src", "/dst"]) == 0u8
+        assert std.sys.Fs.read_text("/dst/src/keep.txt")? == "old\n"
+        assert std.sys.Fs.read_text("/dst/src/only.txt")? == "added\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        std.sys.Stdio.Capture.feed_text("n\nn\n")
+        assert cmd_cp(["-ri", "/src", "/dst"]) == 0u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bcp: overwrite '/dst/src/keep.txt'? bcp: overwrite '/dst/src/only.txt'? "
+        assert std.sys.Fs.read_text("/dst/src/keep.txt")? == "old\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed_text("y\ny\n")
+        assert cmd_cp(["-ri", "/src", "/dst"]) == 0u8
+        assert std.sys.Fs.read_text("/dst/src/keep.txt")? == "new\n"
+        assert std.sys.Fs.read_text("/dst/src/only.txt")? == "added\n"
     }
 }
