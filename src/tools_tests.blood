@@ -47,7 +47,7 @@ test "bsleep rejects a missing or malformed duration on stderr" {
     provide { std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Fs.Empty } {
         assert cmd_sleep([]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bsleep <seconds>\n"
-        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
         assert cmd_sleep(["soon"]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bsleep: 'soon': not a whole number of seconds\n"
     }
@@ -91,6 +91,7 @@ test "bcat prints a file and reports a missing one" {
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_cat([]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bcat <file>...\n"
+        std.sys.Stdio.Capture.clear_stderr()
         assert cmd_cat(["/missing"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bcat: /missing: cannot read\n"
     }
@@ -129,6 +130,7 @@ test "bstat reports kind, size, octal mode and mtime" {
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_stat(["/missing"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bstat: /missing: cannot stat\n"
+        std.sys.Stdio.Capture.clear_stderr()
         assert cmd_stat([]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bstat <file>...\n"
     }
