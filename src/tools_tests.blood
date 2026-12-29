@@ -299,7 +299,7 @@ test "bsleep rejects negatives, words and overflowing durations" {
         assert cmd_sleep(["NaN"]) == 2u8
         assert cmd_sleep(["inf"]) == 2u8
         assert cmd_sleep(["1e3"]) == 2u8
-        assert cmd_sleep(["12s"]) == 2u8
+        assert cmd_sleep(["12x"]) == 2u8
         assert cmd_sleep(["9223372037"]) == 2u8
         assert cmd_sleep(["1", "2"]) == 2u8
         assert std.sys.Stdio.Capture.stdout_text()? == ""

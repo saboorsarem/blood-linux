@@ -76,7 +76,7 @@ test "parse_duration_ns rejects everything else" {
     assert parse_duration_ns("1.") is .None
     assert parse_duration_ns("-1") is .None
     assert parse_duration_ns("1.2.3") is .None
-    assert parse_duration_ns("12s") is .None
+    assert parse_duration_ns("12x") is .None
     assert parse_duration_ns("1e3") is .None
     assert parse_duration_ns("0.0000000001") is .None
     assert parse_duration_ns("999999999999") is .None

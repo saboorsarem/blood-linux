@@ -93,38 +93,45 @@ priv fn list_dir(path: str, opts: LsArgs) -> bool needs { std.sys.Fs, std.sys.St
     !failed
 }
 
-/// Orders entries by the sort key `opts` names, ties broken by name, then reversed for `-r`.
+/// Orders entries by the sort key `opts` names: by name (byte order), by modification time
+/// (newest first) or by size (largest first), ties broken by name, and inverted for `-r`.
 pub fn sort_entries(entries: Vec<LsEntry>, opts: LsArgs) -> Vec<LsEntry> {
     let out = entries.clone()
     let i: u64 = 1
     while i < out.len() {
-        let cur = out[i].clone()
         let j = i
-        while j > 0 && entry_after(cur, out[j - 1], opts) {
-            out[j] = out[j - 1].clone()
+        while j > 0 && entry_before_at(out, j, j - 1, opts) {
+            out.swap(j, j - 1)
             j -= 1
         }
-        out[j] = cur.clone()
         i += 1
     }
     out
 }
 
-/// True when `a` belongs after `b` in the order `opts` asks for.
-pub fn entry_after(a: LsEntry, b: LsEntry, opts: LsArgs) -> bool {
-    if opts.reverse { return entry_precedes(a, b, opts.sort) }
-    entry_precedes(b, a, opts.sort)
+/// True when the entry at `ia` belongs before the entry at `ib` in the order `opts` asks for.
+pub fn entry_before_at(entries: Vec<LsEntry>, ia: u64, ib: u64, opts: LsArgs) -> bool {
+    let cmp = compare_at(entries, ia, ib, opts.sort)
+    if opts.reverse { cmp > 0 } else { cmp < 0 }
 }
 
-/// True when `a` belongs before `b`: by name (byte order), by modification time (newest first),
-/// or by size (largest first), with the name breaking ties in ascending order.
-pub fn entry_precedes(a: LsEntry, b: LsEntry, key: SortKey) -> bool {
+/// Negative when the entry at `ia` sorts before the one at `ib`, positive when it sorts after,
+/// zero when they tie: newest first for `.Time`, largest first for `.Size`, byte order for
+/// `.Name`, ties broken by name.
+pub fn compare_at(entries: Vec<LsEntry>, ia: u64, ib: u64, key: SortKey) -> i32 {
+    let a = entries[ia]
+    let b = entries[ib]
     if key is .Time {
-        if a.stat.modified.ns != b.stat.modified.ns { return a.stat.modified.ns > b.stat.modified.ns }
+        let an = a.stat.modified.ns
+        let bn = b.stat.modified.ns
+        if an != bn { return if an > bn { -1 } else { 1 } }
     } else if key is .Size {
-        if a.stat.len != b.stat.len { return a.stat.len > b.stat.len }
+        let al = a.stat.len
+        let bl = b.stat.len
+        if al != bl { return if al > bl { -1 } else { 1 } }
     }
-    name_before(a.name, b.name)
+    if a.name == b.name { return 0 }
+    if name_before(a.name, b.name) { -1 } else { 1 }
 }
 
 /// Whether ANSI colours are written: always for `Always`, never for `Never`, and for `Auto` only
