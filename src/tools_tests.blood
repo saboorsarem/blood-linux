@@ -142,7 +142,7 @@ test "bcat prints a file and reports a missing one" {
         assert std.sys.Stdio.Capture.stderr_text()? == ""
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_cat(["/missing"]) == 1u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "bcat: /missing: cannot read\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "bcat: cannot read '/missing'\n"
     }
 }
 
@@ -254,7 +254,7 @@ test "bstat reports kind, size, octal mode, identity and times" {
         assert text.contains("ctime: ")
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_stat(["/missing"]) == 1u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "bstat: /missing: cannot stat\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "bstat: cannot stat '/missing'\n"
         std.sys.Stdio.Capture.clear_stderr()
         assert cmd_stat([]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bstat <file>...\n"
@@ -277,5 +277,98 @@ test "run treats its first argument as the tool" {
         assert run(["bfalse"]) == 1u8
         assert run(["bnope"]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "blood-linux: unknown tool 'bnope' (try 'blood-linux --help')\n"
+    }
+}
+
+test "becho handles empty arguments, newlines and flags twice" {
+    provide { std.sys.Stdio.Capture } {
+        assert cmd_echo(["", ""]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == " \n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_echo(["line one\nline two"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "line one\nline two\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_echo(["-n", "-n", "x"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "-n x"
+    }
+}
+
+test "bsleep rejects negatives, words and overflowing durations" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        assert cmd_sleep(["-1"]) == 2u8
+        assert cmd_sleep(["NaN"]) == 2u8
+        assert cmd_sleep(["inf"]) == 2u8
+        assert cmd_sleep(["1e3"]) == 2u8
+        assert cmd_sleep(["12s"]) == 2u8
+        assert cmd_sleep(["9223372037"]) == 2u8
+        assert cmd_sleep(["1", "2"]) == 2u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert cmd_sleep(["9223372036"]) == 0u8
+    }
+}
+
+test "bls -l shows a symlink target and marks a broken link" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d")?
+        std.sys.write_text("/d/a.txt", "alpha")?
+        std.sys.Fs.symlink("a.txt", "/d/link")?
+        std.sys.Fs.symlink("/nowhere", "/d/broken")?
+        assert cmd_ls(["-l", "/d"]) == 0u8
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        assert text.contains("link -> a.txt")
+        assert text.contains("broken -> /nowhere (broken)")
+        assert text.contains("a.txt")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a.txt\nbroken\nlink\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["/d/link"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "/d/link\n"
+    }
+}
+
+test "bls -R does not descend into a symlink, so a link loop terminates" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d")?
+        std.sys.write_text("/d/a.txt", "alpha")?
+        std.sys.Fs.symlink("/d", "/d/loop")?
+        std.sys.Fs.symlink("/d/a.txt", "/d/self")?
+        assert cmd_ls(["-R", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a.txt\nloop\nself\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-Rl", "/d"]) == 0u8
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        assert text.contains("loop -> /d")
+        assert text.contains("self -> /d/a.txt")
+    }
+}
+
+test "bstat reports a symlink as itself and names its target" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/target.txt", "alpha")?
+        std.sys.Fs.symlink("target.txt", "/link")?
+        std.sys.Fs.symlink("/nowhere", "/broken")?
+        assert cmd_stat(["/link"]) == 0u8
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        assert text.contains("kind: symlink\n")
+        assert text.contains("target: target.txt\n")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_stat(["/broken"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("target: /nowhere (missing)\n")
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "bcat streams a large file in full" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let big: Vec<u8> = Vec.new<u8>()
+        for _ in 0..40000 { big.push(65u8) }
+        for _ in 0..255 { big.push(66u8) }
+        std.sys.Fs.write("/big.bin", big)?
+        assert cmd_cat(["/big.bin"]) == 0u8
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        assert text.len() == 40255
+        assert text[0..3] == "AAA"
+        assert text[40252..40255] == "BBB"
     }
 }

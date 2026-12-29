@@ -107,7 +107,7 @@ set +e
 status=$?
 set -e
 check_status "bcat missing file exits 1" 1 "$status"
-check "bcat missing file message" "bcat: $work/missing.txt: cannot read" "$(cat "$work/err.txt")"
+check "bcat missing file message" "bcat: cannot read '$work/missing.txt'" "$(cat "$work/err.txt")"
 
 if [ "$(id -u)" != "0" ]; then
   mkdir -p "$work/perm"
@@ -119,7 +119,7 @@ if [ "$(id -u)" != "0" ]; then
   set -e
   chmod 644 "$work/perm/locked.txt"
   check_status "bcat permission denied exits 1" 1 "$status"
-  check "bcat permission denied message" "bcat: $work/perm/locked.txt: cannot read" "$(cat "$work/err.txt")"
+  check "bcat permission denied message" "bcat: cannot read '$work/perm/locked.txt'" "$(cat "$work/err.txt")"
 fi
 
 # --- bls ---------------------------------------------------------------------
@@ -188,7 +188,7 @@ set +e
 status=$?
 set -e
 check_status "bstat missing file exits 1" 1 "$status"
-check "bstat missing file message" "bstat: $work/missing: cannot stat" "$(cat "$work/err.txt")"
+check "bstat missing file message" "bstat: cannot stat '$work/missing'" "$(cat "$work/err.txt")"
 
 # --- benv --------------------------------------------------------------------
 check "benv filters by name" "BLOOD_LINUX_TEST=ok" "$(BLOOD_LINUX_TEST=ok "$BIN" benv BLOOD_LINUX_TEST)"
@@ -229,6 +229,55 @@ status=$?
 set -e
 check_status "bsleep without a duration exits 2" 2 "$status"
 check "bsleep usage message" "usage: blood-linux bsleep <seconds>" "$(cat "$work/err.txt")"
+
+# --- symlinks ----------------------------------------------------------------
+mkdir -p "$work/links/sub"
+printf 'alpha\n' > "$work/links/a.txt"
+printf 'inner\n' > "$work/links/sub/inner.txt"
+ln -s a.txt "$work/links/link"
+ln -s /nowhere-at-all "$work/links/broken"
+ln -s . "$work/links/loop"
+ln -s sub "$work/links/subdir-link"
+
+contains "bls -l shows a symlink target" "link -> a.txt" "$("$BIN" bls -l "$work/links")"
+contains "bls -l marks a broken symlink" "broken -> /nowhere-at-all (broken)" "$("$BIN" bls -l "$work/links")"
+check "bls lists symlinks alongside files" "$(printf 'a.txt\nbroken\nlink\nloop\nsub\nsubdir-link')" "$("$BIN" bls "$work/links")"
+check "bls -R terminates with a link loop" "ok" "$(timeout 10 "$BIN" bls -R "$work/links" >/dev/null && echo ok || echo fail)"
+recursive_links="$(timeout 10 "$BIN" bls -R "$work/links")"
+contains "bls -R lists the real subdirectory" "$work/links/sub:" "$recursive_links"
+contains "bls -R lists the nested file" "inner.txt" "$recursive_links"
+recursive_lines=$(printf '%s\n' "$recursive_links" | wc -l | tr -d ' ')
+check "bls -R stays out of the linked directory" "9" "$recursive_lines"
+
+link_stat="$("$BIN" bstat "$work/links/link")"
+contains "bstat reports a symlink as itself" "kind: symlink" "$link_stat"
+contains "bstat names the link target" "target: a.txt" "$link_stat"
+broken_stat="$("$BIN" bstat "$work/links/broken")"
+contains "bstat marks a missing target" "target: /nowhere-at-all (missing)" "$broken_stat"
+check "bstat on a broken symlink exits 0" "0" "$("$BIN" bstat "$work/links/broken" >/dev/null; echo $?)"
+
+# --- relative paths and end of flags -----------------------------------------
+check "bls accepts a relative path" "$("$BIN" bls "$work/dir")" "$(cd "$work" && "$BIN" bls dir)"
+check "bls accepts a relative file" "a.txt" "$(cd "$work/dir" && "$BIN" bls a.txt)"
+set +e
+"$BIN" bls -- -l >/dev/null 2>"$work/err.txt"
+status=$?
+set -e
+check_status "bls -- treats a flag-looking name as a path" 1 "$status"
+check "bls -- error message" "bls: cannot access '-l'" "$(cat "$work/err.txt")"
+
+# --- large files and early-closed output -------------------------------------
+head -c 3000000 /dev/zero | tr '\0' 'z' > "$work/big.bin"
+set +e
+"$BIN" bcat "$work/big.bin" | cmp -s - "$work/big.bin"
+status=$?
+set -e
+check_status "bcat streams a 3 MB file byte for byte" 0 "$status"
+set +e
+"$BIN" bcat "$work/big.bin" | head -c 16 >/dev/null
+status=$?
+set -e
+check_status "bcat exits 0 when the reader closes early" 0 "$status"
 
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
