@@ -677,7 +677,9 @@ contains "bhead --help mentions -q and -z" "-q  never print a header" "$("$BIN" 
 contains "btail --help mentions -z" "-z  NUL-terminated records" "$("$BIN" btail --help)"
 printf 'one\n' > "$work/v1.txt"
 printf 'two\n' > "$work/v2.txt"
-check "brm -v names every removed path" $'removed '"'"$work"'/v1.txt'"'"$'\nremoved '"'"$work"'/v2.txt'"'"'' "$("$BIN" brm -v "$work/v1.txt" "$work/v2.txt")"
+want_brm=$(printf "removed '%s'
+removed '%s'" "$work/v1.txt" "$work/v2.txt")
+check "brm -v names every removed path" "$want_brm" "$("$BIN" brm -v "$work/v1.txt" "$work/v2.txt")"
 printf 'c\n' > "$work/v3.txt"
 check "bcp -v names the copy" "copied '$work/v3.txt' -> '$work/v4.txt'" "$("$BIN" bcp -v "$work/v3.txt" "$work/v4.txt")"
 check "bmv -v names the rename" "renamed '$work/v4.txt' -> '$work/v5.txt'" "$("$BIN" bmv -v "$work/v4.txt" "$work/v5.txt")"
