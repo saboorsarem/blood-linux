@@ -21,18 +21,16 @@ pub fn read_stdin_all() -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
     .None
 }
 
-/// Reads one line from standard input, stopping at a newline or the end of input. The newline and
-/// a carriage return before it are not part of the answer; `None` when a read failed.
+/// Reads one line from standard input, stopping at a newline or the end of input, and consuming
+/// no byte after that newline so a later prompt sees the next line. The newline and a carriage
+/// return before it are not part of the answer; `None` when a read failed.
 pub fn read_line_stdin() -> Option<str> needs { std.sys.Stdio } {
     let buf = std.bytes.Bytes.new()
     loop {
-        let n = std.sys.Stdio.read_in(mut buf) catch { std.sys.IoError { .. } => return .None }
+        let n = std.sys.Stdio.read_in_max(mut buf, 1u64) catch { std.sys.IoError { .. } => return .None }
         if n == 0u64 { break }
         let view = buf.view_of()
-        let found = for i in 0..view.len() {
-            if view[i] == '\n' { break true }
-        } else { false }
-        if found { break }
+        if view.len() > 0 && view[view.len() - 1] == '\n' { break }
     }
     let text = std.text.from_utf8_lossy(buf.view_of())
     let end: u64 = text.len()

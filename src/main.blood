@@ -77,6 +77,13 @@ pub fn tool_usage(tool: str) -> str {
     if tool == "bcat" { return "usage: blood-linux bcat [file...]   (no file reads standard input)\n" }
     if tool == "becho" { return "usage: blood-linux becho [-n] [text...]\n" }
     if tool == "bstat" { return "usage: blood-linux bstat <file...>\n" }
+    if tool == "bwc" { return "usage: blood-linux bwc [-l] [-w] [-c] [file...]\n" }
+    if tool == "bhead" { return "usage: blood-linux bhead [-n N] [file]\n" }
+    if tool == "btail" { return "usage: blood-linux btail [-n N] [file]\n" }
+    if tool == "bmkdir" { return "usage: blood-linux bmkdir [-p] <directory>...\n" }
+    if tool == "brmdir" { return "usage: blood-linux brmdir <directory>...\n" }
+    if tool == "btouch" { return "usage: blood-linux btouch <file>...\n" }
+    if tool == "brm" { return "usage: blood-linux brm [-f] [-i] [-r] <path>...\n" }
     if tool == "benv" { return "usage: blood-linux benv [name...]   (exits 1 when a named variable is unset)\n" }
     if tool == "buname" { return "usage: blood-linux buname [-snrvm] [-a]\n" }
     if tool == "bsleep" { return "usage: blood-linux bsleep <number>[ms|s|m|h|d]\n" }
@@ -108,6 +115,28 @@ pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
     if tool == "bstat" {
         out("  prints file, kind, size, mode, inode, links, device, ctime and mtime\n")
     }
+    if tool == "bwc" {
+        out("  -l lines  -w words  -c bytes (all three when no flag is given)\n")
+        out("  no file, or -: standard input\n")
+    }
+    if tool == "bhead" {
+        out("  -n N  print the first N lines (default 10); -nN also works\n")
+    }
+    if tool == "btail" {
+        out("  -n N  print the last N lines (default 10); -nN also works\n")
+    }
+    if tool == "bmkdir" {
+        out("  -p  create missing parents and accept an existing directory\n")
+    }
+    if tool == "brmdir" {
+        out("  removes empty directories only; a file or a full directory is an error\n")
+    }
+    if tool == "btouch" {
+        out("  creates the file when missing, otherwise sets its times to now\n")
+    }
+    if tool == "brm" {
+        out("  -f  ignore missing paths   -i  ask first   -r  remove directory trees\n")
+    }
     if tool == "benv" {
         out("  with no name: every variable, sorted; with names: only those set\n")
     }
@@ -130,6 +159,13 @@ pub fn print_help() needs { std.sys.Stdio } {
     out("  bcat [file...]                   print files, or standard input\n")
     out("  becho [-n] [text...]             print text\n")
     out("  bstat <file...>                  file details\n")
+    out("  bwc [-lwc] [file...]             count lines, words and bytes\n")
+    out("  bhead [-n N] [file]              first lines\n")
+    out("  btail [-n N] [file]              last lines\n")
+    out("  bmkdir [-p] <dir>...             create directories\n")
+    out("  brmdir <dir>...                  remove empty directories\n")
+    out("  btouch <file>...                 create a file or bump its times\n")
+    out("  brm [-fir] <path>...             remove files\n")
     out("  benv [name...]                   environment variables\n")
     out("  buname [-snrvm]                  kernel and machine information\n")
     out("  bsleep <duration>                pause, e.g. 2, 0.25, 500ms\n")

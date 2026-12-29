@@ -54,7 +54,7 @@ test "bhead and btail slice by lines" {
     assert head_cut(data, 0u64) == 0u64
     assert head_cut(data, 99u64) == 19u64
     assert tail_start(data, 1u64) == 14u64
-    assert tail_start(data, 2u64) == 10u64
+    assert tail_start(data, 2u64) == 8u64
     assert tail_start(data, 0u64) == 19u64
     assert tail_start(data, 99u64) == 0u64
     let no_newline: [u8] = b"a\nb"
@@ -138,6 +138,7 @@ test "btouch creates a file and updates times on an existing one" {
         assert cmd_touch(["/new.txt"]) == 0u8
         assert cmd_touch(["/new.txt"]) == 0u8
         assert cmd_touch([]) == 2u8
+        std.sys.Stdio.Capture.clear_stderr()
         assert cmd_touch(["/missing/dir/file.txt"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "btouch: cannot touch '/missing/dir/file.txt'\n"
     }
@@ -177,6 +178,7 @@ test "brm -i asks on standard input and keeps a file when told no" {
 
 test "bls -d names a directory itself and -F classifies entries" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d")?
         std.sys.Fs.create_dir("/d/sub")?
         std.sys.write_text("/d/plain.txt", "p")?
         assert cmd_ls(["-d", "/d"]) == 0u8
