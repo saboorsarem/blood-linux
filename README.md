@@ -19,8 +19,8 @@ One binary, one subcommand per tool. `blood-linux <tool> --help` prints that too
 | `blood-linux becho [-n] [text...]` | print arguments joined by spaces, `-n` omits the newline |
 | `blood-linux bstat <file...>` | kind, size, mode, inode, links, device, mtime and ctime |
 | `blood-linux bwc [-l] [-w] [-c] [file...]` | count lines, words and bytes (standard input when no file is named) |
-| `blood-linux bhead [-n N] [file]` | print the first N lines (default 10), or of standard input |
-| `blood-linux btail [-n N] [file]` | print the last N lines (default 10), or of standard input |
+| `blood-linux bhead [-n N] [-c N] [file]` | print the first N lines (default 10) or the first N bytes, streaming and stopping at the limit |
+| `blood-linux btail [-n N] [-c N] [file]` | print the last N lines (default 10) or the last N bytes, holding only the tail in memory |
 | `blood-linux bmkdir [-p] <directory>...` | create directories; `-p` makes missing parents and accepts an existing directory |
 | `blood-linux brmdir <directory>...` | remove empty directories |
 | `blood-linux btouch <file>...` | create an empty file, or set an existing file's times to now |
@@ -34,6 +34,7 @@ One binary, one subcommand per tool. `blood-linux <tool> --help` prints that too
 | `blood-linux bsleep <duration>` | pause for seconds (`2`, `0.25`) or with a unit (`500ms`, `1.5s`, `2m`, `1h`, `1d`) |
 | `blood-linux btrue` / `blood-linux bfalse` | exit 0 / exit 1 |
 | `blood-linux --version` / `--help` | version and usage |
+| a link named after a tool | `ln -s blood-linux bls` and then `./bls -l /etc` runs `bls` with those arguments |
 
 Every tool uses the Blood standard library (`std.sys`, `std.os`, `std.time`) directly. There is no foreign function interface and no C shim.
 
@@ -67,8 +68,9 @@ blood-linux becho -n "no newline"
 blood-linux bwc notes.txt             # lines, words, bytes
 blood-linux bwc -l src/*.blood
 printf 'a\nb\nc\n' | blood-linux bwc -l
-blood-linux bhead -n 5 README.md
-blood-linux btail -n 20 /var/log/syslog
+blood-linux bhead -n 5 README.md       # -c 40 takes bytes instead: bhead -c 40 README.md
+blood-linux btail -n 20 /var/log/syslog # btail -c 512 for the last 512 bytes
+yes | blood-linux bhead -n 1           # stops at the limit instead of reading forever
 blood-linux bmkdir -p build/out
 blood-linux brmdir build/out
 blood-linux btouch stamp.txt          # create, or bump mtime
@@ -158,7 +160,7 @@ Every failure is one line on standard error: `tool: reason 'path'`.
 | `bcp` of a symbolic link | `bcp: cannot copy 'link': symbolic links are not followed` | 1 |
 | unknown tool | `blood-linux: unknown tool 'bnope' (try 'blood-linux --help')` | 2 |
 | bad duration | `bsleep: 'soon': not a number of seconds` | 2 |
-| missing operand or bad flag | `usage: blood-linux bstat <file>...`, `usage: blood-linux bhead [-n N] [file]` | 2 |
+| missing operand or bad flag | `usage: blood-linux bstat <file>...`, `usage: blood-linux bhead [-n N] [-c N] [file]` | 2 |
 
 ### Exit codes
 
@@ -207,11 +209,13 @@ Building needs Clang 16+ and lld, which the toolchain uses as its code generator
 bash tests/integration.sh dist/blood-linux
 ```
 
+- **Invoking by name** — a link named after a tool (`ln -s blood-linux bls`) runs that tool
+  directly, in the shell integration tests.
 - **Coreutils conformance tests** in `tests/conformance.sh` run each tool beside its GNU
   counterpart (`bls`/`ls`, `bcat`/`cat`, `bwc`/`wc`, `bhead`/`head`, `btail`/`tail`, `becho`/`echo`,
   `bmkdir`/`mkdir`, `brmdir`/`rmdir`, `btouch`/`touch`, `brm`/`rm`, `bcp`/`cp`, `bmv`/`mv`,
   `bdirname`/`dirname`, `bbasename`/`basename`) on the same fixtures and require the same output —
-  93 comparisons in all.
+  104 comparisons in all.
   The places where the output differs on purpose are listed in
   [docs/DESIGN.md](docs/DESIGN.md#conformance-with-coreutils).
 
@@ -231,13 +235,15 @@ native Linux x86_64 build, the integration tests and the coreutils conformance t
   0.0.26 exposes `uname(2)` only as a raw extern service that needs the `.Ffi` capability, which
   this project does not take.
 - `bstat` prints only the fields `std.sys.Stat` carries — no owner, group, or access time.
-- One binary with subcommands only: Blood packages have one entry point.
+- One binary with subcommands only: Blood packages have one entry point. A link named after a tool
+  runs that tool (argv[0] dispatch), but the build does not emit twenty files.
 - `bsleep` takes a decimal number with an optional `ms`, `s`, `m`, `h` or `d` unit and up to nine
   fraction digits; an interrupted sleep is not reported.
 - `bls` has no block column (`-s`), and `-F` marks fifos and sockets with nothing because
   `std.sys.FileKind` folds both into `Other`; `-R` does not descend into a symlinked directory.
-- `bwc` counts `\n` bytes as lines, like `wc`; `bhead`/`btail` read one file (or standard input)
-  into memory at a time and take no `-c` byte mode.
+- `bwc` counts newline bytes as lines, like `wc`; `bhead`/`btail` take one source per call (no
+  `==> name <==` headers) and no negative counts (`-n -2`), though both accept `-c N` bytes and
+  stream: `bhead` stops at its limit, `btail` holds only the retained tail.
 - `brm -i` reads its answer a byte at a time from standard input; an input that ends before an
   answer is treated as "no".
 - `bcp` refuses a symbolic link rather than following or recreating it, does not copy modification

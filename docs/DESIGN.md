@@ -37,6 +37,18 @@ clock), `std.os` (`args`, `environ_bytes`, `host_cpu`) and `std.time`. If a Linu
 wrapper there, the tool prints what the library does expose and the gap is recorded in
 [SYSCALLS.md](SYSCALLS.md) rather than worked around with foreign code.
 
+## Invoking a tool by its own name
+
+A link named after a tool runs that tool directly: with `ln -s blood-linux bls`, the command
+`./bls -l /etc` is `blood-linux bls -l /etc`, and `./bls --help` prints `bls`'s own usage. The
+program name comes from `std.os.argv0_bytes()`, which hands back the exact word the kernel
+received, so the link name survives the invocation; `basename_of` reduces it to its last
+component and `tool_from_program` answers the tool name or the empty string. When the name is not
+a tool (`blood-linux` itself, or any other name), the first argument selects the tool as before.
+The test layers provide no argument table, so the decision is unit-tested through
+`tool_from_program` and `run_program`, and the link behaviour is asserted in the shell integration
+tests.
+
 ## Capabilities
 
 `main` provides the machine layer once:
@@ -110,10 +122,18 @@ The tools never follow a symbolic link to do something to it or through it:
   way `cat` ends under `SIGPIPE`.
 - `bwc` streams too: `wc_feed` counts lines, word runs and bytes per chunk, and a word split
   across two chunks is counted once (`WcCount.in_word` carries the state).
-- `bhead`/`btail` read the whole source into memory and then cut it by byte offsets (`head_cut`,
-  `tail_start`); that keeps the bytes untouched and is fine for the sizes users have piped into
-  them, but it is a bounded read, not a streaming one.
+- `bhead` streams and stops: each chunk is examined by `head_span` (how many bytes to write, how
+  many lines that used, whether the limit fell inside the chunk) and the read loop ends as soon as
+  the `N`th line or the `N`th byte is written. An endless producer is cut off at the limit rather
+  than read to end of input.
+- `btail` streams through a bounded buffer: after each chunk `trim_tail` drops everything before
+  the last `N` lines (`tail_start`) or the last `N` bytes, so memory is the size of the retained
+  tail, not of the file.
+- `-c N` on both tools is a byte count instead of a line count (`-c N`, `-cN`, `--bytes=N`).
 - `bls -l` stats each entry once, and only the fields `std.sys.Stat` carries.
+- Measured on a 30 MB, 4-million-line file: `bhead -n 1` peaks at about 2 MB of resident memory
+  where the earlier read-it-all version peaked at about 62 MB, and `btail -n 1` stays at about
+  2 MB too. The output of both matches GNU `head`/`tail` byte for byte on the same file.
 
 ## Colour
 
@@ -143,6 +163,7 @@ after the shell integration tests. Output that differs on purpose, and why:
 | `brmdir` on a file | `brmdir: cannot remove 'f': not a directory` | `rmdir: failed to remove 'f': Not a directory` | the shared error shape |
 | `bcp` of a symlink | refused | copies the target's bytes | the no-follow policy |
 | `bbasename a/b c/d` | two lines, one per path | `b`, the second operand read as a suffix | every `b*` path tool takes a list of paths and prints one line each |
+| `bhead`/`btail` with two files | usage error, exit 2 | prints each file under a `==> name <==` header | one source per call; headers are not implemented |
 
 Everything else — `bcat`, the numbers `bwc` counts, `bhead`/`btail` byte-for-byte, the short forms
 `bls`, `bls -a`, `bls -F`, `bls -d`, `becho`, `bdirname`, `bbasename`, and the success/failure status
@@ -150,14 +171,14 @@ of `bmkdir`, `brmdir`, `btouch`, `brm`, `bcp`, `bmv` — matches GNU coreutils w
 
 ## Testing strategy
 
-- **Blood unit tests** (`src/*_tests.blood`, 74 tests) run the `cmd_*` functions against
+- **Blood unit tests** (`src/*_tests.blood`, 79 tests) run the `cmd_*` functions against
   `MemFs`, `Stdio.Capture`, `Env.Fixed` and `Clock.Test`, asserting stdout, stderr and the exit
   code. Pure helpers (`dirname_of`, `basename_of`, `wc_feed`, `head_cut`, `tail_start`,
   `compare_at`, `color_enabled`) are tested directly.
-- **Shell integration tests** (`tests/integration.sh`, 202 assertions) run the compiled binary
+- **Shell integration tests** (`tests/integration.sh`, 227 assertions) run the compiled binary
   against a temporary directory to cover what only a real process shows: arguments, exit statuses,
   colours on a pipe, permission errors, symlinks, and the wall time of `bsleep`.
-- **Conformance tests** (`tests/conformance.sh`, 93 comparisons) run the same fixtures through GNU
+- **Conformance tests** (`tests/conformance.sh`, 104 comparisons) run the same fixtures through GNU
   coreutils as described above.
 
 ## Pure Blood and what would need FFI

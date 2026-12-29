@@ -67,7 +67,8 @@ Legend:
 
 | Linux call | Kernel interface | Blood surface used | Status |
 | --- | --- | --- | --- |
-| argv | startup vector, `/proc/self/cmdline` | `std.os.args()` | std |
+| arguments after the program name | startup vector, `/proc/self/cmdline` | `std.os.args()` | std |
+| the program's own name (`argv[0]`) | startup vector | `std.os.argv0_bytes()` | std — used to dispatch by link name (see DESIGN.md) |
 | environment | `environ` | `std.os.environ_bytes()` | std |
 | getenv | runtime | `std.sys.Env` (`variable`, `hostname`) | std |
 | terminal test | `isatty(3)` | `std.sys.Stdio.is_tty(1)` | std |
@@ -78,7 +79,7 @@ Legend:
 | monotonic / wall time | `clock_gettime(2)` | `std.sys.Clock` | std |
 | host name | `uname(2)` (`nodename`) or `gethostname(2)` | `std.sys.Env.hostname()` | std |
 | **uname(2)** fields `sysname`, `release`, `version`, `machine` | `uname(2)` | `std.os.UnameSys` — an `extern service`, needs `.Ffi` | **BLOCKED**: `buname` reads `/proc/sys/kernel/*` instead |
-| process name / self path (argv[0]) | `/proc/self/exe` | `std.sys.Process.self_path` | std, unused (see ROADMAP phase 0 note) |
+| the running executable's real path | `/proc/self/exe` | `std.sys.Process.self_path` | std, unused: it resolves links, so the link name comes from `argv[0]` instead |
 | signals (SIGPIPE handling, EINTR reporting) | `sigaction(2)`, `write(2)` return | default disposition only | **BLOCKED**: `std.sys.Clock.sleep` does not report an interrupted sleep; `bsleep` cannot tell a completed sleep from an interrupted one |
 | setting process limits, priority | `setpriority(2)`, `setrlimit(2)` | — | out of scope |
 | spawn a child (`nice`, `xargs`) | `fork(2)`/`clone(2)`, `execve(2)` | `std.sys.Process` (spawn) | std, out of scope for v0.1.0 |

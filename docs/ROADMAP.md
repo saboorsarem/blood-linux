@@ -17,6 +17,10 @@ Shipped in v0.1.0:
   errors and 0/1/2 exit codes.
 - No-follow symlink policy, streaming `bcat`, chunked `bwc`, loop-safe `-R`, `bsleep` units,
   colour precedence, recursive copy guarded against copying a directory into itself.
+- Streaming `bhead`/`btail` with a `-c N` byte mode: `bhead` stops reading at its limit (an endless
+  producer is cut off), `btail` holds only the retained tail, and a 30 MB input peaks at about 2 MB
+  of memory instead of 62 MB.
+- `argv[0]` dispatch: a link named after a tool runs that tool with its own arguments.
 - CI on `ubuntu-latest`: `blood check`, `blood lint src/` with zero findings, Blood unit tests,
   native x86_64 build, shell integration assertions and a coreutils conformance run.
 
@@ -24,11 +28,10 @@ What is left in this phase, all doable with what Blood 0.0.26 already exposes:
 
 | Item | Why | Where |
 | --- | --- | --- |
-| dispatch on the program name from `std.sys.Process.self_path` | a symlink named `bls` should work, so scripts need no wrapper (BUGS B6) | `src/main.blood` |
-| `bhead` stops reading at the N-th newline | today both head and tail hold the whole input (BUGS B12) | `src/head.blood` |
-| `-c N` byte mode and several operands for `bhead`/`btail` | GNU parity, small addition | `src/head.blood`, `src/args.blood` |
+| several operands for `bhead`/`btail` | `==> name <==` headers for two files (BUGS B12) | `src/head.blood` |
+| negative counts (`-n -2`, "all but the last two") | the parser takes a non-negative decimal | `src/args.blood` |
 | `bmv -i` / `-n` | overwrite a file only on request (BUGS B9) | `src/moveops.blood` |
-| `broots`-style argument conventions | `--` before a path that starts with `-` everywhere, not only in `bls` | `src/args.blood` |
+| `--` before a path that starts with `-` in every tool, not only `bls` | consistent argument conventions | `src/args.blood` |
 | grow the conformance harness to every tool | each new check is a bug that cannot come back | `tests/conformance.sh` |
 
 Exit criterion: no `OPEN` item left in [BUGS.md](BUGS.md) for the existing tools except those

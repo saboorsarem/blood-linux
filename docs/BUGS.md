@@ -57,11 +57,13 @@ cuts the sleep short still exits 0. A script cannot retry what was cut short, th
 
 ### B6 — one executable, twenty subcommands
 
-`package.blood` has one entry point (`blinux.main`), so there is no `bls` binary on `PATH`, only
-`blood-linux bls`. Scripts need a wrapper: `alias ls='blood-linux bls'`, or a shell function.
+`package.blood` has one entry point (`blinux.main`), so the build produces one file: there is no
+`bls` binary on `PATH`, only `blood-linux bls`.
 
-*A partial answer within reach:* dispatch on the program name from `std.sys.Process.self_path` so
-symlinks named `bls`, `bcat`, … work against the same binary (ROADMAP phase 0).
+*A partial answer that ships:* the binary dispatches on `argv[0]` (`std.os.argv0_bytes()`), so a
+link named after a tool works — `ln -s blood-linux /usr/local/bin/bls` makes `bls -l /etc` and
+`bls --help` behave exactly like `blood-linux bls …`. What is still missing is the build itself
+producing twenty files; that needs a package format with more than one entry point.
 
 ### B7 — no symlink creation, `chmod` or `chown`
 
@@ -96,17 +98,20 @@ See B7: `bcp link dest` exits 1 with `bcp: cannot copy 'link': symbolic links ar
 Inside a `-r` tree the same refusal happens, and the rest of the tree still copies (the command
 exits 1 at the end).
 
-### B12 — `bhead` and `btail` hold the whole input in memory
+### B12 — `bhead`/`btail` work on one source and have no negative counts
 
-Both read the entire file (or standard input) and then cut it by byte offsets. `bcat` and `bwc`
-stream, but a `bhead -n 1` of a 4 GiB file still needs 4 GiB of memory. `btail` genuinely needs a
-seek or a ring buffer; `bhead` could stop reading at the N-th newline, and does not yet.
+Lines and bytes both work (`-n N`, `-c N`, `-nN`, `-cN`, `--lines=N`, `--bytes=N`) and both
+tools stream (see DESIGN.md: a 30 MB file peaks at about 2 MB of memory). What is missing is the
+GNU shape for several operands: `bhead a.txt b.txt` is a usage error here (exit 2) where GNU prints
+each file under a `==> name <==` header. `-n -2` ("all but the last two lines") is also refused,
+because a count is parsed as a non-negative decimal number.
 
-### B13 — `bhead`/`btail` read one file, and have no `-c` byte mode
+### B13 — `btail` still reads its whole input
 
-GNU accepts several files and `-c`. Here: one operand (or standard input) and `-n N` only. `-nN`,
-`--lines=N` and a negative N (`-n -2`, everything but the last two lines) are not supported and
-exit 2.
+"Streaming" for `btail` means the memory is bounded, not the read: it must see the end of the
+input to know what the tail is, so a pipe keeps flowing until the writer is done even though only
+the last `N` lines (or bytes) are kept. `bhead` stops at its limit, and does cut an endless source
+off.
 
 ### B14 — `bls -l` prints a narrower line than `ls -l`
 
@@ -118,7 +123,7 @@ group, and the mtime format is fixed. `-i`, `-h` and `-F` compose on top of it.
 Recorded so nobody assumes them: `bls` has no `-s`, `-o`, `-g`, `--time-style`, `-u`, `-c`; `bcat`
 has no `-n`, `-A`, `-E`, `-T`; `becho` has no `-e` (escapes are never interpreted); `benv` has no
 `-0`; `bstat` has no `--printf`; `brm` has no `-d` or `-v`; `bcp` has no `-p`, `-i`, `-v`; `bwc`
-has no `-m`, `-L`.
+has no `-m`, `-L`; `bhead`/`btail` have no `-q`, `-v` or `-z`.
 
 ### B16 — `bls` sorts by bytes, never by locale
 

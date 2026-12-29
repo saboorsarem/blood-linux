@@ -15,7 +15,7 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **`becho [-n] [text...]`** — echoes its arguments joined by single spaces; `-n` omits the trailing newline, `--` ends flags, and arguments are printed verbatim.
 - **`bstat <file...>`** — prints `file`, `kind`, `size`, `mode` (octal and `-rw-r--r--`), `inode`, `links`, `device`, `mtime` and `ctime` for each path.
 - **`bwc [-l] [-w] [-c] [file...]`** — counts lines, words and bytes, per file with a `total` line for several; standard input when no file or `-` is named. Files stream chunk by chunk and a word split across chunks still counts once.
-- **`bhead [-n N] [file]` / `btail [-n N] [file]`** — first or last N lines (default 10) of a file or standard input, copied byte for byte.
+- **`bhead [-n N] [-c N] [file]` / `btail [-n N] [-c N] [file]`** — first or last N lines (default 10) or N bytes of a file or standard input, copied byte for byte, streamed: `bhead` stops at its limit, `btail` holds only the retained tail.
 - **`bmkdir [-p] <directory>...`** — creates directories; `-p` makes missing parents and accepts an existing directory.
 - **`brmdir <directory>...`** — removes empty directories; a file or a full directory is an error.
 - **`btouch <file>...`** — creates an empty file, or sets an existing file's times to now with `std.sys.Fs.set_times`.
@@ -28,6 +28,7 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **`buname [-snrvm] [-a]`** — kernel name, host, release, version and machine; `-a` selects every field.
 - **`bsleep <duration>`** — pauses for a decimal number of seconds (`2`, `0.25`, `.5`) with an optional unit suffix (`ms`, `s`, `m`, `h`, `d`: `500ms`, `1.5s`, `2m`, `1h`, `1d`) on `std.time.sleep`.
 - **`btrue` / `bfalse`** — exit 0 and exit 1.
+- **Invoking a tool by its own name** — with a link such as `ln -s blood-linux bls`, `./bls -l /etc` runs `bls`; the name comes from `argv[0]` (`std.os.argv0_bytes()`), and a binary whose name is not a tool still takes the tool as its first argument.
 - **`--version`, `--help` and per-tool `--help`** — the version, the overall usage text, and a usage line plus flag note for each tool.
 - **Blood tests** in `src/*_tests.blood` for argument parsing of every flag, size/mode/duration formatting, sorting, the environment filter, standard input, colours, recursion and every tool's output and exit code, using the standard library's in-memory layers.
 - **Shell integration tests** in `tests/integration.sh` for every flag and exit code, including permission-denied paths and the measured `bsleep` delay.
@@ -66,10 +67,15 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **Colour precedence:** `--color=never`/`--color=always` override the environment; `--color=auto`
   honours `NO_COLOR` (which wins), then `FORCE_COLOR` and `CLICOLOR_FORCE`, then whether stdout is
   a terminal.
-- **Tests:** 74 Blood tests, 202 shell integration checks and 93 coreutils conformance checks, including a link loop, a 3 MB file
-  compared byte for byte, permission-denied paths (skipped when run as root), inode and sort-key
-  columns, colour precedence, measured fractional and `ms` sleeps, and every new tool's success
-  and error paths (missing files, existing directories, non-empty directories, `-f`, `-i`, `-r`).
+- **`bhead`/`btail` stream:** `bhead` reads chunk by chunk and stops at the `N`th newline or byte
+  (`head_span`, `head_stop`), so an endless producer is cut off; `btail` keeps only the last `N`
+  lines or bytes (`trim_tail`). On a 30 MB, 4-million-line file peak memory fell from about 62 MB
+  to about 2 MB with identical output; `-c N` selects bytes.
+- **Tests:** 79 Blood tests, 227 shell integration checks and 104 coreutils conformance checks,
+  including a link loop, a 3 MB file compared byte for byte, a 200000-line file for `bhead`/`btail`
+  and `-c`, an endless producer cut off by `bhead`, a link named `bls`/`bcat`/`btrue`/`bfalse`,
+  permission-denied paths (skipped when run as root), inode and sort-key columns, colour precedence,
+  measured fractional and `ms` sleeps, and every tool's success and error paths.
 
 ### Known limits — BLOCKED
 
@@ -79,7 +85,7 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - `bsleep` cannot report an interrupted sleep: `std.sys.Clock` gives no `EINTR` indication.
 - `bls` has no block column (`-s`), `-F` marks fifos and sockets with nothing, and `-R` does not
   descend into a symlinked directory.
-- `bhead`/`btail` read one source at a time into memory and take no `-c` byte mode; `bwc` counts newline bytes as lines, like `wc`.
+- `bhead`/`btail` take one source per call (no `==> name <==` headers) and no negative counts; both accept `-c N` bytes and stream. `bwc` counts newline bytes as lines, like `wc`.
 - `bcp` refuses a symbolic link rather than following or recreating it and does not copy modification times; `bmv` is one `rename(2)` and has no cross-filesystem fallback; there is no `bln`, `bchmod` or `bchown` (`std.sys.Fs` exposes no `symlink_at`/`chmod_at`/`chown_at`).
 - Colour honours `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE`, but not `CLICOLOR=0` or
   `TERM=dumb`.

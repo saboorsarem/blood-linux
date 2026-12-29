@@ -6,7 +6,7 @@
 
 | Module | Role |
 | --- | --- |
-| `src/main.blood` | `main`, `run`, `dispatch`, the tool list, the usage text, per-tool `--help` and the exit codes |
+| `src/main.blood` | `main`, `program_name` (`argv[0]`), `tool_from_program`, `run_program`, `run`, `dispatch`, the tool list, the usage text, per-tool `--help` and the exit codes |
 | `src/args.blood` | argument parsing for every tool (`bls` with the colour policy, `becho`, `bwc`, `bhead`/`btail`, `bmkdir`, `brm`), path joining and parent paths, word joining, duration parsing, name order and hidden-name tests |
 | `src/fmt.blood` | human-readable sizes, POSIX mode strings, padding and the kind letter used by `bls -l` |
 | `src/io.blood` | the output helpers (`out`, `err`, `write_bytes`) every tool writes through, and the standard-input readers (`read_stdin_all`, `read_line_stdin`) |
@@ -15,7 +15,7 @@
 | `src/echo.blood` | `becho`: words joined with single spaces |
 | `src/stat.blood` | `bstat`: the `key: value` lines, kind names and octal modes |
 | `src/wc.blood` | `bwc`: chunked line, word and byte counting |
-| `src/head.blood` | `bhead` / `btail`: byte-offset line slicing of a file or standard input |
+| `src/head.blood` | `bhead` / `btail`: streaming line and byte slicing (`head_span`, `head_stop`, `trim_tail`, `tail_start`) of a file or standard input |
 | `src/fsops.blood` | `bmkdir`, `brmdir`, `btouch`, `brm`: create, remove and touch paths |
 | `src/moveops.blood` | `bcp`, `bmv`: rename, file copy through `copy_file_with`, a recursive tree copy guarded against copying a directory into itself |
 | `src/paths.blood` | `bdirname`, `bbasename` and the pure `dirname_of`/`basename_of` helpers |

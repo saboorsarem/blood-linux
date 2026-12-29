@@ -115,7 +115,9 @@ executable files (`*`), but a fifo (`|`) or a socket (`=`) cannot be told from a
   does not distinguish `EXDEV` yet, so the fallback cannot be told apart from a permission error.
 - `bcp` preserves a regular file's permission bits (`CopyMode.Preserve`), but not modification
   times, and a directory made by `bcp -r` gets the default mode.
-- `bhead`/`btail` read the whole source into memory; `bcat` and `bwc` stream.
+- `bhead`/`btail` take one source per call: two operands are a usage error instead of GNU's
+  `==> name <==` headers, and a negative count (`-n -2`) is refused. `bcat` and `bwc` stream, and
+  `bhead`/`btail` now stream too — `bhead` stops at its limit, `btail` keeps only its tail.
 
 `docs/BUGS.md` holds the same list with IDs, consequences and workarounds, `docs/SYSCALLS.md` the
 calls behind each entry, and `docs/ROADMAP.md` the order they would be closed in.
@@ -142,6 +144,18 @@ Seven more tools, same dispatch model, same `tool: reason 'path'` errors and 0/1
   input so several prompts see successive lines.
 - **`bls -d` and `-F`** — `-d` names the operand itself (`name_self`), `-F` appends `/`, `@` or
   `*` (`classify_mark`, `classify`) before any ` -> target` suffix.
+
+## Added in the phase-0 pass
+
+- **Streaming `bhead`/`btail`** — `bhead` reads chunk by chunk and stops at the `N`th line or byte
+  (`head_span`, `head_stop`), so an endless producer is cut off; `btail` reads chunk by chunk into a
+  buffer that keeps only the last `N` lines or bytes (`trim_tail`, `tail_start`). On a 30 MB input
+  peak resident memory fell from about 62 MB to about 2 MB, with byte-identical output to GNU
+  `head`/`tail`.
+- **`-c N` byte mode** for both tools (`-c N`, `-cN`, `--bytes=N`), on files and standard input.
+- **`argv[0]` dispatch** — `std.os.argv0_bytes()` gives the exact word the kernel received, so a
+  link named after a tool runs that tool: `ln -s blood-linux bls; ./bls -l /etc`. `tool_from_program`
+  and `run_program` make the decision testable without an argument table.
 
 ## Added in the conformance pass
 
