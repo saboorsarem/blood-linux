@@ -1,0 +1,48 @@
+namespace blinux
+
+/// `buname` — print the kernel name, host, release, version and machine.
+/// On Linux this reads the same strings `uname(2)` returns, through `/proc/sys/kernel`
+/// and `/proc/sys/kernel/osrelease`, so it needs no foreign call.
+pub fn cmd_uname(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let parts: Vec<str> = []
+    if uname_wants(args, 's') { parts.push(kernel_info("ostype", "Linux")) }
+    if uname_wants(args, 'n') { parts.push(kernel_info("hostname", "unknown")) }
+    if uname_wants(args, 'r') { parts.push(kernel_info("osrelease", "unknown")) }
+    if uname_wants(args, 'v') { parts.push(kernel_info("version", "unknown")) }
+    if uname_wants(args, 'm') { parts.push(host_machine()) }
+    out("${join_words(parts)}\n")
+    0u8
+}
+
+/// Reads one line from `/proc/sys/kernel/<name>`; `fallback` when it cannot be read.
+pub fn kernel_info(name: str, fallback: str) -> str
+    needs { std.sys.Fs } {
+    let path = "/proc/sys/kernel/${name}"
+    let raw = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return fallback.clone() }
+    let text = std.text.from_utf8_lossy(raw.view_of())
+    let t = text.trim()
+    if t.is_empty() { fallback.clone() } else { t.clone() }
+}
+
+/// The machine name, in `uname`'s spelling for the CPU the binary runs on.
+pub fn host_machine() -> str {
+    let arch = std.os.host_cpu()
+    if arch is .Aarch64 { return "aarch64" }
+    if arch is .X86_64 { return "x86_64" }
+    "unknown"
+}
+
+/// True when the arguments ask for a field: no arguments means every field, `-a` means
+/// every field, and otherwise any letter of a `-xyz` argument selects its field.
+pub fn uname_wants(args: [str], letter: u8) -> bool {
+    if args.len() == 0 { return true }
+    for i in 0..args.len() {
+        let a = args[i].clone()
+        if !a.starts_with("-") { continue }
+        for j in 1..a.len() {
+            let ch = a.byte(j)
+            if ch == letter || (letter != 'a' && ch == 'a') { return true }
+        }
+    }
+    false
+}

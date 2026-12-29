@@ -1,0 +1,65 @@
+namespace blinux
+
+/// Entry point: `blood-linux <tool> [args...]`.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        run(args)
+    }
+}
+
+/// Version reported by `--version`.
+pub const VERSION: str = "0.1.0"
+
+/// Dispatches a full argument list; `args[0]` is the program name.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    if args.len() < 2 { print_help(); return 0u8 }
+    let tool = args[1].clone()
+    let rest: Vec<str> = []
+    for i in 2..args.len() { rest.push(args[i].clone()) }
+    dispatch(tool, rest)
+}
+
+/// Runs one named tool with its own arguments.
+pub fn dispatch(tool: str, rest: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    if tool == "bls" { return cmd_ls(rest) }
+    if tool == "bcat" { return cmd_cat(rest) }
+    if tool == "becho" { return cmd_echo(rest) }
+    if tool == "bstat" { return cmd_stat(rest) }
+    if tool == "benv" { return cmd_env(rest) }
+    if tool == "buname" { return cmd_uname(rest) }
+    if tool == "bsleep" { return cmd_sleep(rest) }
+    if tool == "btrue" { return cmd_true(rest) }
+    if tool == "bfalse" { return cmd_false(rest) }
+    if tool == "--version" || tool == "-v" || tool == "version" {
+        out("blood-linux ${VERSION}\n")
+        return 0u8
+    }
+    if tool == "--help" || tool == "-h" || tool == "help" {
+        print_help()
+        return 0u8
+    }
+    err("blood-linux: unknown tool '${tool}' (try 'blood-linux --help')\n")
+    2u8
+}
+
+/// The usage text listed by `--help` and with no arguments.
+pub fn print_help() needs { std.sys.Stdio } {
+    out("blood-linux ${VERSION} — pure-Blood Linux userspace tools\n")
+    out("\n")
+    out("usage: blood-linux <tool> [args...]\n")
+    out("\n")
+    out("tools:\n")
+    out("  bls [-l] [-a] [path...]   list a directory\n")
+    out("  bcat <file...>            print file contents\n")
+    out("  becho [-n] [text...]      print text\n")
+    out("  bstat <file...>           size, mode and mtime of a file\n")
+    out("  benv [name...]            environment variables\n")
+    out("  buname [-snrvm]           kernel and machine information\n")
+    out("  bsleep <seconds>          pause for a while\n")
+    out("  btrue                     exit 0\n")
+    out("  bfalse                    exit 1\n")
+    out("\n")
+    out("  --version                 print the version\n")
+}

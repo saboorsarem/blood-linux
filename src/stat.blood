@@ -1,0 +1,49 @@
+namespace blinux
+
+/// `bstat` — print size, type, mode and modification time of a file.
+pub fn cmd_stat(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() == 0 {
+        err("usage: blood-linux bstat <file>...\n")
+        return 2u8
+    }
+    let failed = false
+    for i in 0..args.len() {
+        let path = args[i].clone()
+        let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => {
+            err("bstat: ${path}: cannot stat\n")
+            failed = true
+            continue
+        } }
+        let kind = stat_kind_name(st.kind)
+        out("file: ${path}\n")
+        out("kind: ${kind}\n")
+        out("size: ${st.len}\n")
+        out("mode: ${stat_mode_octal(st.mode)} (${mode_string(st.mode)})\n")
+        out("mtime: ${std.time.format_rfc3339(st.modified)}\n")
+    }
+    if failed { 1u8 } else { 0u8 }
+}
+
+/// A short word for the file kind.
+pub fn stat_kind_name(kind: std.sys.FileKind) -> str {
+    if kind is .Dir { return "directory" }
+    if kind is .Symlink { return "symlink" }
+    if kind is .File { return "file" }
+    "other"
+}
+
+/// The low 12 bits of a mode word as a four-digit octal string such as `0644`.
+pub fn stat_mode_octal(mode: u16) -> str {
+    let v: u64 = (mode & 0o7777u16).to_u64()
+    let out = std.bytes.Bytes.new()
+    out.push_byte('0')
+    out.push_byte(octal_digit((v >> 9u64) & 7u64))
+    out.push_byte(octal_digit((v >> 6u64) & 7u64))
+    out.push_byte(octal_digit((v >> 3u64) & 7u64))
+    out.push_byte(octal_digit(v & 7u64))
+    out.to_str() ?? "0000"
+}
+
+priv fn octal_digit(v: u64) -> u8 {
+    (48u64 + (v & 7u64)).to_u8()
+}

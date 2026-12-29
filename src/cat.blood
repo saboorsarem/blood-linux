@@ -1,0 +1,23 @@
+namespace blinux
+
+/// `bcat` — print file contents to standard output.
+pub fn cmd_cat(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() == 0 {
+        err("usage: blood-linux bcat <file>...\n")
+        return 2u8
+    }
+    let failed = false
+    for i in 0..args.len() {
+        let path = args[i].clone()
+        let raw = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => {
+            err("bcat: ${path}: cannot read\n")
+            failed = true
+            continue
+        } }
+        std.sys.Stdio.write_out_or_broken_pipe(raw.view_of()) catch { std.sys.IoError { .. } => {
+            failed = true
+            continue
+        } }
+    }
+    if failed { 1u8 } else { 0u8 }
+}

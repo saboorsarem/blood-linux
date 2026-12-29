@@ -1,0 +1,62 @@
+namespace blinux
+
+/// Formats a byte count the way `ls -lh` does: whole bytes below 1 KiB, then one decimal.
+pub fn format_size(bytes: u64) -> str {
+    if bytes < 1024u64 { return "${bytes} B" }
+    let units: [str; 4] = ["KiB", "MiB", "GiB", "TiB"]
+    let v = bytes.to_f64()
+    let ix: u64 = 0
+    while ix < 3 && v >= 1024.0 {
+        v = v / 1024.0
+        ix += 1
+    }
+    let tenths = (v * 10.0 + 0.5).to_u64()
+    "${tenths / 10}.${tenths % 10} ${units[ix]}"
+}
+
+/// Renders the low 12 bits of a POSIX mode word as `-rwxr-xr-x`.
+pub fn mode_string(mode: u16) -> str {
+    let out = std.bytes.Bytes.new()
+    let kind: u16 = (mode >> 12u16) & 0xFu16
+    if kind == 4u16 { out.push_byte('d') }
+    else if kind == 10u16 { out.push_byte('l') }
+    else { out.push_byte('-') }
+    let bits: u16 = mode & 0o777u16
+    if (bits & 0o400u16) != 0u16 { out.push_byte('r') } else { out.push_byte('-') }
+    if (bits & 0o200u16) != 0u16 { out.push_byte('w') } else { out.push_byte('-') }
+    if (bits & 0o100u16) != 0u16 { out.push_byte('x') } else { out.push_byte('-') }
+    if (bits & 0o040u16) != 0u16 { out.push_byte('r') } else { out.push_byte('-') }
+    if (bits & 0o020u16) != 0u16 { out.push_byte('w') } else { out.push_byte('-') }
+    if (bits & 0o010u16) != 0u16 { out.push_byte('x') } else { out.push_byte('-') }
+    if (bits & 0o004u16) != 0u16 { out.push_byte('r') } else { out.push_byte('-') }
+    if (bits & 0o002u16) != 0u16 { out.push_byte('w') } else { out.push_byte('-') }
+    if (bits & 0o001u16) != 0u16 { out.push_byte('x') } else { out.push_byte('-') }
+    out.to_str() ?? "----------"
+}
+
+/// Pads `text` on the right with spaces to at least `width` bytes.
+pub fn pad_right(text: str, width: u64) -> str {
+    if text.len() >= width { return text.clone() }
+    let out = std.bytes.Bytes.new()
+    out.push_str(text)
+    let pad = width - text.len()
+    for _ in 0..pad { out.push_byte(' ') }
+    out.to_str() ?? ""
+}
+
+/// Pads `text` on the left with spaces to at least `width` bytes.
+pub fn pad_left(text: str, width: u64) -> str {
+    if text.len() >= width { return text.clone() }
+    let out = std.bytes.Bytes.new()
+    let pad = width - text.len()
+    for _ in 0..pad { out.push_byte(' ') }
+    out.push_str(text)
+    out.to_str() ?? ""
+}
+
+/// The kind letter for a directory listing: `d` for a directory, `l` for a link, `-` otherwise.
+pub fn kind_letter(kind: std.sys.FileKind) -> str {
+    if kind is .Dir { return "d" }
+    if kind is .Symlink { return "l" }
+    "-"
+}

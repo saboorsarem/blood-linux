@@ -1,0 +1,56 @@
+namespace blinux
+
+/// `bls` — list a directory or name a file, with `-l` for details and `-a` for dot files.
+pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let a = parse_ls_args(args)
+    let paths: Vec<str> = []
+    if a.paths.len() == 0 {
+        paths.push(".")
+    } else {
+        for p in a.paths { paths.push(p.clone()) }
+    }
+    let failed = false
+    for i in 0..paths.len() {
+        if paths.len() > 1 { out("${paths[i]}:\n") }
+        if !list_path(paths[i].clone(), a.long, a.all) { failed = true }
+    }
+    if failed { 1u8 } else { 0u8 }
+}
+
+priv fn list_path(path: str, long: bool, all: bool) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => {
+        err("bls: cannot access '${path}'\n")
+        return false
+    } }
+    if st.kind is .Dir { return list_dir(path, long, all) }
+    out("${format_line(path, st, long)}\n")
+    true
+}
+
+priv fn list_dir(path: str, long: bool, all: bool) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let entries = std.sys.Fs.list(path) catch { std.sys.IoError { .. } => {
+        err("bls: cannot read '${path}'\n")
+        return false
+    } }
+    let names: Vec<str> = []
+    for e in entries {
+        if all || !is_hidden_name(e.name) { names.push(e.name.clone()) }
+    }
+    let sorted = sort_names(names)
+    for name in sorted {
+        let full = if path == "." { name.clone() } else if path.ends_with("/") { "${path}${name}" } else { "${path}/${name}" }
+        let st = std.sys.Fs.lstat(full) catch { std.sys.IoError { .. } => continue }
+        out("${format_line(name, st, long)}\n")
+    }
+    true
+}
+
+/// One listing line: the bare name, or the `-l` columns (mode, size, modified, name).
+pub fn format_line(name: str, st: std.sys.Stat, long: bool) -> str {
+    if !long { return name.clone() }
+    let mode = mode_string(st.mode)
+    let letter = kind_letter(st.kind)
+    let kinded = "${letter}${mode[1..mode.len()]}"
+    let when = std.time.format_rfc3339(st.modified)
+    "${pad_right(kinded, 11)} ${pad_left(format_size(st.len), 9)} ${when} ${name.clone()}"
+}

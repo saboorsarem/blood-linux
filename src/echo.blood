@@ -1,0 +1,9 @@
+namespace blinux
+
+/// `becho` — print the arguments separated by spaces; `-n` omits the newline.
+pub fn cmd_echo(args: [str]) -> u8 needs { std.sys.Stdio } {
+    let a = parse_echo_args(args)
+    let line = join_words(a.text)
+    if a.newline { out("${line}\n") } else { out(line) }
+    0u8
+}

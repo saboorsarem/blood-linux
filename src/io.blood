@@ -1,0 +1,12 @@
+namespace blinux
+
+/// Writes a line to standard output; a broken pipe is ignored.
+pub fn out(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(text) ?? ()
+}
+
+/// Writes a message to standard error.
+pub fn err(text: str) needs { std.sys.Stdio } {
+    let b = std.bytes.of_str(text)
+    std.sys.Stdio.write_err_bytes(b) ?? ()
+}

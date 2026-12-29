@@ -1,0 +1,135 @@
+namespace blinux
+
+test "becho prints its words and -n drops the newline" {
+    provide { std.sys.Stdio.Capture } {
+        assert cmd_echo(["hello", "world"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "hello world\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_echo(["-n", "a", "b"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a b"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_echo([]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "\n"
+    }
+}
+
+test "btrue exits 0 and bfalse exits 1" {
+    provide { std.sys.Stdio.Capture } {
+        assert cmd_true([]) == 0u8
+        assert cmd_false([]) == 1u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "help and version print usage and exit 0" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Fs.Empty } {
+        assert dispatch("--version", []) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "blood-linux 0.1.0\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert dispatch("--help", []) == 0u8
+        let help = std.sys.Stdio.Capture.stdout_text()?
+        assert help.starts_with("blood-linux 0.1.0")
+        assert help.contains("bls [-l] [-a]")
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "an unknown tool names itself on stderr and exits 2" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Fs.Empty } {
+        assert dispatch("bnope", []) == 2u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "blood-linux: unknown tool 'bnope' (try 'blood-linux --help')\n"
+    }
+}
+
+test "bsleep rejects a missing or malformed duration on stderr" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Fs.Empty } {
+        assert cmd_sleep([]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bsleep <seconds>\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_sleep(["soon"]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bsleep: 'soon': not a whole number of seconds\n"
+    }
+}
+
+test "benv prints a fixed environment in sorted order" {
+    let map: std.sys.EnvMap = std.sys.EnvMap.from([("B", "2"), ("A", "1"), ("A_B", "3")])?
+    provide { std.sys.Env.Fixed(move map), std.sys.Stdio.Capture } {
+        assert cmd_env([]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "A=1\nA_B=3\nB=2\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_env(["B"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "B=2\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_env(["MISSING"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "buname falls back to unknown when /proc is unreadable" {
+    provide { std.sys.Fs.Empty, std.sys.Stdio.Capture } {
+        assert cmd_uname(["-s"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "Linux\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_uname(["-r"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "unknown\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_uname(["-m"]) == 0u8
+        let machine = std.sys.Stdio.Capture.stdout_text()?
+        assert machine == "x86_64\n" || machine == "aarch64\n"
+    }
+}
+
+test "bcat prints a file and reports a missing one" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/a.txt", "alpha\n")?
+        std.sys.write_text("/b.txt", "beta")?
+        assert cmd_cat(["/a.txt", "/b.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "alpha\nbeta"
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_cat([]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bcat <file>...\n"
+        assert cmd_cat(["/missing"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bcat: /missing: cannot read\n"
+    }
+}
+
+test "bls lists a directory sorted, hiding dot files without -a" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d")?
+        std.sys.write_text("/d/b.txt", "bb")?
+        std.sys.write_text("/d/a.txt", "a")?
+        std.sys.write_text("/d/.hidden", "h")?
+        assert cmd_ls(["/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a.txt\nb.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-a", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ".hidden\na.txt\nb.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-la", "/d"]) == 0u8
+        let long = std.sys.Stdio.Capture.stdout_text()?
+        assert long.contains("a.txt") && long.contains("b.txt")
+        assert cmd_ls(["/nope"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bls: cannot access '/nope'\n"
+    }
+}
+
+test "bstat reports kind, size, octal mode and mtime" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/f.txt", "hello")?
+        assert cmd_stat(["/f.txt"]) == 0u8
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        assert text.contains("file: /f.txt\n")
+        assert text.contains("kind: file\n")
+        assert text.contains("size: 5\n")
+        assert text.contains("mode: 0")
+        assert text.contains("mtime: ")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_stat(["/missing"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bstat: /missing: cannot stat\n"
+        assert cmd_stat([]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bstat <file>...\n"
+    }
+}

@@ -1,0 +1,25 @@
+namespace blinux
+
+/// `bsleep` — pause for a whole number of seconds.
+pub fn cmd_sleep(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    if args.len() != 1 {
+        err("usage: blood-linux bsleep <seconds>\n")
+        return 2u8
+    }
+    let secs = parse_seconds(args[0].clone()) ?? {
+        err("bsleep: '${args[0]}': not a whole number of seconds\n")
+        return 2u8
+    }
+    if secs > 0u64 { std.time.sleep(std.time.seconds(secs.to_i64())) }
+    0u8
+}
+
+/// `btrue` — do nothing and succeed.
+pub fn cmd_true(args: [str]) -> u8 {
+    0u8
+}
+
+/// `bfalse` — do nothing and fail.
+pub fn cmd_false(args: [str]) -> u8 {
+    1u8
+}

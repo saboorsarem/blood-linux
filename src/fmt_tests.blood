@@ -1,0 +1,40 @@
+namespace blinux
+
+test "format_size prints whole bytes below 1 KiB and one decimal above" {
+    assert format_size(0u64) == "0 B"
+    assert format_size(1023u64) == "1023 B"
+    assert format_size(1024u64) == "1.0 KiB"
+    assert format_size(1536u64) == "1.5 KiB"
+    assert format_size(1048576u64) == "1.0 MiB"
+    assert format_size(1073741824u64) == "1.0 GiB"
+    assert format_size(1099511627776u64) == "1.0 TiB"
+}
+
+test "mode_string renders the POSIX permission bits" {
+    assert mode_string(0o100644u16) == "-rw-r--r--"
+    assert mode_string(0o100755u16) == "-rwxr-xr-x"
+    assert mode_string(0o040755u16) == "drwxr-xr-x"
+    assert mode_string(0o120777u16) == "lrwxrwxrwx"
+    assert mode_string(0o100000u16) == "----------"
+}
+
+test "stat_mode_octal prints four octal digits" {
+    assert stat_mode_octal(0o100644u16) == "0644"
+    assert stat_mode_octal(0o040755u16) == "0755"
+    assert stat_mode_octal(0o100600u16) == "0600"
+    assert stat_mode_octal(0u16) == "0000"
+}
+
+test "padding pads on the requested side" {
+    assert pad_left("7", 3u64) == "  7"
+    assert pad_left("1234", 3u64) == "1234"
+    assert pad_right("ab", 4u64) == "ab  "
+    assert pad_right("abcd", 2u64) == "abcd"
+}
+
+test "kind_letter names the entry kind" {
+    assert kind_letter(.Dir) == "d"
+    assert kind_letter(.Symlink) == "l"
+    assert kind_letter(.File) == "-"
+    assert kind_letter(.Other) == "-"
+}
