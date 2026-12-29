@@ -135,3 +135,20 @@ test "bstat reports kind, size, octal mode and mtime" {
         assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bstat <file>...\n"
     }
 }
+
+test "run treats its first argument as the tool" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Fs.Empty } {
+        assert run(["--version"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "blood-linux 0.1.0\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run([]) == 0u8
+        let help = std.sys.Stdio.Capture.stdout_text()?
+        assert help.starts_with("blood-linux 0.1.0")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run(["becho", "hi"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "hi\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run(["bnope"]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "blood-linux: unknown tool 'bnope' (try 'blood-linux --help')\n"
+    }
+}

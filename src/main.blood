@@ -11,12 +11,12 @@ pub fn main() -> u8 {
 /// Version reported by `--version`.
 pub const VERSION: str = "0.1.0"
 
-/// Dispatches a full argument list; `args[0]` is the program name.
+/// Dispatches the arguments after the program name: `args[0]` is the tool.
 pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
-    if args.len() < 2 { print_help(); return 0u8 }
-    let tool = args[1].clone()
+    if args.len() == 0 { print_help(); return 0u8 }
+    let tool = args[0].clone()
     let rest: Vec<str> = []
-    for i in 2..args.len() { rest.push(args[i].clone()) }
+    for i in 1..args.len() { rest.push(args[i].clone()) }
     dispatch(tool, rest)
 }
 
