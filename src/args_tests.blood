@@ -13,6 +13,36 @@ test "bls flags: short, combined, long, and end of flags" {
     assert !d.long && !d.all && d.paths.len() == 0
 }
 
+test "bls: -h and -R, short and long" {
+    let a = parse_ls_args(["-lh", "-R"])
+    assert a.long && a.human && a.recursive && !a.all
+    let b = parse_ls_args(["--human-readable", "--recursive"])
+    assert b.human && b.recursive
+    let c = parse_ls_args(["--human"])
+    assert c.human
+    let d = parse_ls_args(["file.txt"])
+    assert !d.human && !d.recursive && d.paths.len() == 1
+}
+
+test "bls: --color picks always, never or auto" {
+    assert parse_ls_args(["--color"]).color is .Always
+    assert parse_ls_args(["--color=always"]).color is .Always
+    assert parse_ls_args(["--color=never"]).color is .Never
+    assert parse_ls_args(["--color=auto"]).color is .Auto
+    assert parse_ls_args([]).color is .Never
+    assert parse_ls_args(["--color=bogus"]).color is .Never
+    assert parse_color_mode("always") is .Always
+    assert parse_color_mode("auto") is .Auto
+    assert parse_color_mode("") is .Never
+}
+
+test "join_path avoids a doubled separator" {
+    assert join_path(".", "src") == "src"
+    assert join_path("/tmp", "x") == "/tmp/x"
+    assert join_path("/tmp/", "x") == "/tmp/x"
+    assert join_path("a/b", "c") == "a/b/c"
+}
+
 test "becho flags: -n suppresses the newline" {
     let a = parse_echo_args(["hello", "world"])
     assert a.newline && a.text.len() == 2 && a.text[1] == "world"
@@ -30,15 +60,26 @@ test "join_words puts one space between words" {
     assert join_words(["a", "b", "c"]) == "a b c"
 }
 
-test "parse_seconds accepts whole numbers only" {
-    let ok = parse_seconds("10") ?? { return }
-    assert ok == 10u64
-    assert parse_seconds(" 0 ") is .Some(0u64)
-    assert parse_seconds("") is .None
-    assert parse_seconds("-1") is .None
-    assert parse_seconds("1.5") is .None
-    assert parse_seconds("abc") is .None
-    assert parse_seconds("12s") is .None
+test "parse_duration_ns reads whole and fractional seconds" {
+    assert parse_duration_ns("2") is .Some(2000000000u64)
+    assert parse_duration_ns("0") is .Some(0u64)
+    assert parse_duration_ns("0.25") is .Some(250000000u64)
+    assert parse_duration_ns(".5") is .Some(500000000u64)
+    assert parse_duration_ns("1.5") is .Some(1500000000u64)
+    assert parse_duration_ns(" 0.001 ") is .Some(1000000u64)
+    assert parse_duration_ns("1.000000001") is .Some(1000000001u64)
+}
+
+test "parse_duration_ns rejects everything else" {
+    assert parse_duration_ns("") is .None
+    assert parse_duration_ns(".") is .None
+    assert parse_duration_ns("1.") is .None
+    assert parse_duration_ns("-1") is .None
+    assert parse_duration_ns("1.2.3") is .None
+    assert parse_duration_ns("12s") is .None
+    assert parse_duration_ns("1e3") is .None
+    assert parse_duration_ns("0.0000000001") is .None
+    assert parse_duration_ns("999999999999") is .None
 }
 
 test "hidden names and byte order" {

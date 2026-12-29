@@ -11,6 +11,16 @@ test "becho prints its words and -n drops the newline" {
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_echo([]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_echo(["--", "-n"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "-n\n"
+    }
+}
+
+test "becho passes an argument containing a dollar sign through verbatim" {
+    provide { std.sys.Stdio.Capture } {
+        assert cmd_echo(["$$HOME"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "$$HOME\n"
     }
 }
 
@@ -30,7 +40,8 @@ test "help and version print usage and exit 0" {
         assert dispatch("--help", []) == 0u8
         let help = std.sys.Stdio.Capture.stdout_text()?
         assert help.starts_with("blood-linux 0.1.0")
-        assert help.contains("bls [-l] [-a]")
+        assert help.contains("bls [-lahR]")
+        assert help.contains("<tool> --help")
         assert std.sys.Stdio.Capture.stderr_text()? == ""
     }
 }
@@ -40,16 +51,49 @@ test "an unknown tool names itself on stderr and exits 2" {
         assert dispatch("bnope", []) == 2u8
         assert std.sys.Stdio.Capture.stdout_text()? == ""
         assert std.sys.Stdio.Capture.stderr_text()? == "blood-linux: unknown tool 'bnope' (try 'blood-linux --help')\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert dispatch("bnope", ["--help"]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "blood-linux: unknown tool 'bnope' (try 'blood-linux --help')\n"
+    }
+}
+
+test "each tool answers --help with its own usage" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Fs.Empty } {
+        for i in 0..TOOLS.len {
+            let tool = TOOLS[i].clone()
+            assert is_tool(tool)
+            assert dispatch(tool, ["--help"]) == 0u8
+            let text = std.sys.Stdio.Capture.stdout_text()?
+            assert text.starts_with("usage: blood-linux ${tool}")
+            assert std.sys.Stdio.Capture.stderr_text()? == ""
+            std.sys.Stdio.Capture.clear_stdout()
+        }
+        assert dispatch("bls", ["--help"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("-R  recurse into subdirectories")
     }
 }
 
 test "bsleep rejects a missing or malformed duration on stderr" {
-    provide { std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Fs.Empty } {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test } {
         assert cmd_sleep([]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bsleep <seconds>\n"
         std.sys.Stdio.Capture.clear_stderr()
         assert cmd_sleep(["soon"]) == 2u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "bsleep: 'soon': not a whole number of seconds\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "bsleep: 'soon': not a number of seconds\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_sleep(["1.2.3"]) == 2u8
+        assert cmd_sleep(["-1"]) == 2u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "bsleep accepts whole and fractional seconds" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        assert cmd_sleep(["0"]) == 0u8
+        assert cmd_sleep(["0.25"]) == 0u8
+        assert cmd_sleep(["2"]) == 0u8
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
     }
 }
 
@@ -62,13 +106,15 @@ test "benv prints a fixed environment in sorted order" {
         assert cmd_env(["B"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "B=2\n"
         std.sys.Stdio.Capture.clear_stdout()
-        assert cmd_env(["MISSING"]) == 0u8
+        assert cmd_env(["MISSING"]) == 1u8
         assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert cmd_env(["A", "MISSING"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "A=1\n"
     }
 }
 
-test "buname falls back to unknown when /proc is unreadable" {
-    provide { std.sys.Fs.Empty, std.sys.Stdio.Capture } {
+test "buname falls back to /proc defaults and the host CPU" {
+    provide { std.sys.Fs.Empty, std.sys.Env.Test, std.sys.Stdio.Capture } {
         assert cmd_uname(["-s"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "Linux\n"
         std.sys.Stdio.Capture.clear_stdout()
@@ -78,6 +124,12 @@ test "buname falls back to unknown when /proc is unreadable" {
         assert cmd_uname(["-m"]) == 0u8
         let machine = std.sys.Stdio.Capture.stdout_text()?
         assert machine == "x86_64\n" || machine == "aarch64\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_uname(["-srm"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "Linux unknown ${host_machine()}\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_uname(["-a"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.starts_with("Linux ")
     }
 }
 
@@ -89,16 +141,39 @@ test "bcat prints a file and reports a missing one" {
         assert std.sys.Stdio.Capture.stdout_text()? == "alpha\nbeta"
         assert std.sys.Stdio.Capture.stderr_text()? == ""
         std.sys.Stdio.Capture.clear_stdout()
-        assert cmd_cat([]) == 2u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bcat <file>...\n"
-        std.sys.Stdio.Capture.clear_stderr()
         assert cmd_cat(["/missing"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bcat: /missing: cannot read\n"
     }
 }
 
-test "bls lists a directory sorted, hiding dot files without -a" {
+test "bcat with no file copies standard input to standard output" {
+    provide { std.sys.Stdio.Capture, std.sys.Fs.Empty } {
+        std.sys.Stdio.Capture.feed_text("piped\n")
+        assert cmd_cat([]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "piped\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "bcat with empty standard input prints nothing and exits 0" {
+    provide { std.sys.Stdio.Capture, std.sys.Fs.Empty } {
+        assert cmd_cat([]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "bcat reads standard input where a dash is named" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/a.txt", "A")?
+        std.sys.Stdio.Capture.feed_text("-")
+        assert cmd_cat(["/a.txt", "-", "/a.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "A-A"
+    }
+}
+
+test "bls lists a directory sorted, hiding dot files without -a" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
         std.sys.Fs.create_dir("/d")?
         std.sys.write_text("/d/b.txt", "bb")?
         std.sys.write_text("/d/a.txt", "a")?
@@ -109,15 +184,59 @@ test "bls lists a directory sorted, hiding dot files without -a" {
         assert cmd_ls(["-a", "/d"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == ".hidden\na.txt\nb.txt\n"
         std.sys.Stdio.Capture.clear_stdout()
-        assert cmd_ls(["-la", "/d"]) == 0u8
+        assert cmd_ls(["-l", "/d"]) == 0u8
         let long = std.sys.Stdio.Capture.stdout_text()?
         assert long.contains("a.txt") && long.contains("b.txt")
+        assert long.contains(" 1 ") && long.contains(" 2 ")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-lh", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("1 B")
+        std.sys.Stdio.Capture.clear_stdout()
         assert cmd_ls(["/nope"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bls: cannot access '/nope'\n"
     }
 }
 
-test "bstat reports kind, size, octal mode and mtime" {
+test "bls -h prints human-readable sizes in the long form" {
+    let dir: LsArgs = parse_ls_args([])
+    let st: std.sys.Stat = std.sys.Stat {
+        kind: .File, len: 1536u64, modified: std.time.Timestamp { ns: 0 },
+        inode: 1u64, mode: 0o100644u16,
+    }
+    let raw: LsArgs = parse_ls_args(["-l"])
+    let human: LsArgs = parse_ls_args(["-lh"])
+    assert format_line("f", st, raw).contains(" 1536 ")
+    assert format_line("f", st, human).contains(" 1.5 KiB ")
+    assert format_line("f", st, dir) == "f"
+}
+
+test "bls -R descends into subdirectories with a header" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d/sub")?
+        std.sys.write_text("/d/top.txt", "t")?
+        std.sys.write_text("/d/sub/inner.txt", "i")?
+        assert cmd_ls(["-R", "/d"]) == 0u8
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        assert text == "sub\ntop.txt\n\n/d/sub:\ninner.txt\n"
+    }
+}
+
+test "bls --color paints directories and --color=never keeps output plain" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d/sub")?
+        std.sys.write_text("/d/top.txt", "t")?
+        assert cmd_ls(["--color", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "\u{1b}[34msub\u{1b}[0m\ntop.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["--color=never", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "sub\ntop.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["--color=auto", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "sub\ntop.txt\n"
+    }
+}
+
+test "bstat reports kind, size, octal mode, identity and times" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.write_text("/f.txt", "hello")?
         assert cmd_stat(["/f.txt"]) == 0u8
@@ -126,7 +245,11 @@ test "bstat reports kind, size, octal mode and mtime" {
         assert text.contains("kind: file\n")
         assert text.contains("size: 5\n")
         assert text.contains("mode: 0")
+        assert text.contains("inode: ")
+        assert text.contains("links: ")
+        assert text.contains("device: ")
         assert text.contains("mtime: ")
+        assert text.contains("ctime: ")
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_stat(["/missing"]) == 1u8
         assert std.sys.Stdio.Capture.stderr_text()? == "bstat: /missing: cannot stat\n"
@@ -148,6 +271,8 @@ test "run treats its first argument as the tool" {
         assert run(["becho", "hi"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "hi\n"
         std.sys.Stdio.Capture.clear_stdout()
+        assert run(["btrue"]) == 0u8
+        assert run(["bfalse"]) == 1u8
         assert run(["bnope"]) == 2u8
         assert std.sys.Stdio.Capture.stderr_text()? == "blood-linux: unknown tool 'bnope' (try 'blood-linux --help')\n"
     }

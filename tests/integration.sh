@@ -12,7 +12,7 @@ fi
 pass=0
 fail=0
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+trap 'chmod -R u+rwx "$work" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 check() {
   local name="$1" want="$2" got="$3"
@@ -34,18 +34,42 @@ check_status() {
   fi
 }
 
-mkdir -p "$work/dir"
-printf 'alpha\n' > "$work/dir/a.txt"
-printf 'beta'    > "$work/dir/b.txt"
-printf 'hidden\n' > "$work/dir/.hidden"
+contains() {
+  local name="$1" needle="$2" haystack="$3"
+  case "$haystack" in
+    *"$needle"*) pass=$((pass + 1)) ;;
+    *) fail=$((fail + 1)); printf 'FAIL %s\n  missing: %q\n  in:      %q\n' "$name" "$needle" "$haystack" >&2 ;;
+  esac
+}
 
+lacks() {
+  local name="$1" needle="$2" haystack="$3"
+  case "$haystack" in
+    *"$needle"*) fail=$((fail + 1)); printf 'FAIL %s\n  unexpected: %q\n' "$name" "$needle" >&2 ;;
+    *) pass=$((pass + 1)) ;;
+  esac
+}
+
+mkdir -p "$work/dir/sub"
+printf 'alpha\n' > "$work/dir/a.txt"
+printf 'beta'     > "$work/dir/b.txt"
+printf 'hidden\n' > "$work/dir/.hidden"
+printf 'inner\n'  > "$work/dir/sub/inner.txt"
+head -c 1536 /dev/zero | tr '\0' 'x' > "$work/dir/big.txt"
+chmod 644 "$work/dir/a.txt"
+
+# --- global ------------------------------------------------------------------
 check "version" "blood-linux 0.1.0" "$("$BIN" --version)"
+check "version via -v" "blood-linux 0.1.0" "$("$BIN" -v)"
 
 help="$("$BIN" --help)"
-case "$help" in
-  *"bls [-l] [-a]"*) pass=$((pass + 1)) ;;
-  *) fail=$((fail + 1)); echo "FAIL help text lacks the bls line" >&2 ;;
-esac
+contains "help lists bls" "bls [-lahR]" "$help"
+contains "help lists per-tool help" "<tool> --help" "$help"
+
+check "tool help for becho" "usage: blood-linux becho [-n] [text...]" "$("$BIN" becho --help | head -1)"
+check "tool help for bls" "usage: blood-linux bls [-l] [-a] [-h] [-R] [--color[=auto|never|always]] [path...]" "$("$BIN" bls --help | head -1)"
+contains "bls help explains -R" "recurse into subdirectories" "$("$BIN" bls --help)"
+check "tool help for bcat" "usage: blood-linux bcat [file...]   (no file reads standard input)" "$("$BIN" bcat --help | head -1)"
 
 set +e
 "$BIN" bnope >/dev/null 2>"$work/err.txt"
@@ -54,11 +78,16 @@ set -e
 check_status "unknown tool exits 2" 2 "$status"
 check "unknown tool reports on stderr" "blood-linux: unknown tool 'bnope' (try 'blood-linux --help')" "$(cat "$work/err.txt")"
 
+# --- becho -------------------------------------------------------------------
 check "becho joins words" "hello world" "$("$BIN" becho hello world)"
 check "becho -n prints the words" "a" "$("$BIN" becho -n a; printf '')"
 newlines=$("$BIN" becho -n x | wc -l | tr -d ' ')
 check "becho -n writes no newline" "0" "$newlines"
+check "becho prints a dollar sign verbatim" '$HOME' "$("$BIN" becho '$HOME')"
+export BLOOD_TEST_VAR=value-of-var
+check "becho passes what the shell expanded" "value-of-var" "$("$BIN" becho "$BLOOD_TEST_VAR")"
 
+# --- btrue / bfalse ----------------------------------------------------------
 set +e
 "$BIN" btrue; status_true=$?
 "$BIN" bfalse; status_false=$?
@@ -66,8 +95,12 @@ set -e
 check_status "btrue exits 0" 0 "$status_true"
 check_status "bfalse exits 1" 1 "$status_false"
 
+# --- bcat --------------------------------------------------------------------
 check "bcat prints a file" "alpha" "$("$BIN" bcat "$work/dir/a.txt")"
 check "bcat prints several files" "alphabeta" "$("$BIN" bcat "$work/dir/a.txt" "$work/dir/b.txt" | tr -d '\n')"
+check "bcat copies standard input with no file" "piped" "$(printf 'piped\n' | "$BIN" bcat)"
+check "bcat copies standard input through a dash" "ab" "$(printf 'b' | "$BIN" bcat "$work/dir/a.txt" - | tr -d '\n')"
+check "bcat with empty standard input prints nothing" "" "$(printf '' | "$BIN" bcat)"
 
 set +e
 "$BIN" bcat "$work/missing.txt" >/dev/null 2>"$work/err.txt"
@@ -76,44 +109,125 @@ set -e
 check_status "bcat missing file exits 1" 1 "$status"
 check "bcat missing file message" "bcat: $work/missing.txt: cannot read" "$(cat "$work/err.txt")"
 
-check "bls lists sorted" "$(printf 'a.txt\nb.txt')" "$("$BIN" bls "$work/dir")"
-check "bls -a shows dot files" "$(printf '.hidden\na.txt\nb.txt')" "$("$BIN" bls -a "$work/dir")"
-long="$("$BIN" bls -la "$work/dir")"
-case "$long" in
-  *"-rw"*a.txt*) pass=$((pass + 1)) ;;
-  *) fail=$((fail + 1)); echo "FAIL bls -l line lacks a mode and name: $long" >&2 ;;
-esac
+if [ "$(id -u)" != "0" ]; then
+  printf 'secret\n' > "$work/dir/locked.txt"
+  chmod 000 "$work/dir/locked.txt"
+  set +e
+  "$BIN" bcat "$work/dir/locked.txt" >/dev/null 2>"$work/err.txt"
+  status=$?
+  set -e
+  chmod 644 "$work/dir/locked.txt"
+  check_status "bcat permission denied exits 1" 1 "$status"
+  check "bcat permission denied message" "bcat: $work/dir/locked.txt: cannot read" "$(cat "$work/err.txt")"
+fi
+
+# --- bls ---------------------------------------------------------------------
+check "bls lists sorted" "$(printf 'a.txt\nb.txt\nbig.txt\nsub')" "$("$BIN" bls "$work/dir")"
+check "bls -a shows dot files" "$(printf '.hidden\na.txt\nb.txt\nbig.txt\nsub')" "$("$BIN" bls -a "$work/dir")"
+plain="$("$BIN" bls -la "$work/dir")"
+contains "bls -l shows a mode and a name" "-rw" "$plain"
+contains "bls -l shows a raw byte size" "1536" "$plain"
+lacks "bls -l has no escapes without --color" $'\033' "$plain"
+
+human="$("$BIN" bls -lh "$work/dir")"
+contains "bls -lh shows a human size" "1.5 KiB" "$human"
+
+recursive="$("$BIN" bls -R "$work/dir")"
+contains "bls -R prints the subdirectory header" "$work/dir/sub:" "$recursive"
+contains "bls -R prints the nested file" "inner.txt" "$recursive"
+
+colored="$("$BIN" bls --color "$work/dir")"
+contains "bls --color paints directories blue" $'\033[34msub\033[0m' "$colored"
+plain_color="$("$BIN" bls --color=never "$work/dir")"
+lacks "bls --color=never stays plain" $'\033' "$plain_color"
+auto_color="$("$BIN" bls --color=auto "$work/dir")"
+lacks "bls --color=auto stays plain on a pipe" $'\033' "$auto_color"
+
 check "bls names a file operand" "$work/dir/a.txt" "$("$BIN" bls "$work/dir/a.txt")"
+check "bls names every file operand" "$(printf '%s
 
+%s' "$work/dir/a.txt" "$work/dir/b.txt")" "$("$BIN" bls "$work/dir/a.txt" "$work/dir/b.txt")"
+
+set +e
+"$BIN" bls "$work/nope" >/dev/null 2>"$work/err.txt"
+status=$?
+set -e
+check_status "bls missing path exits 1" 1 "$status"
+check "bls missing path message" "bls: cannot access '$work/nope'" "$(cat "$work/err.txt")"
+
+if [ "$(id -u)" != "0" ]; then
+  mkdir -p "$work/closed"
+  chmod 000 "$work/closed"
+  set +e
+  "$BIN" bls "$work/closed" >/dev/null 2>"$work/err.txt"
+  status=$?
+  set -e
+  chmod 755 "$work/closed"
+  check_status "bls on an unreadable directory exits 1" 1 "$status"
+  check "bls unreadable directory message" "bls: cannot read '$work/closed'" "$(cat "$work/err.txt")"
+fi
+
+# --- bstat -------------------------------------------------------------------
 stat_out="$("$BIN" bstat "$work/dir/a.txt")"
-case "$stat_out" in
-  *"file: $work/dir/a.txt"*) pass=$((pass + 1)) ;;
-  *) fail=$((fail + 1)); echo "FAIL bstat lacks the file line: $stat_out" >&2 ;;
-esac
-case "$stat_out" in
-  *"kind: file"*"size: 6"*"mode: 0"*"mtime: "*) pass=$((pass + 1)) ;;
-  *) fail=$((fail + 1)); echo "FAIL bstat fields: $stat_out" >&2 ;;
-esac
+contains "bstat names the file" "file: $work/dir/a.txt" "$stat_out"
+contains "bstat shows kind" "kind: file" "$stat_out"
+contains "bstat shows size" "size: 6" "$stat_out"
+contains "bstat shows the octal mode" "mode: 0644 (-rw-r--r--)" "$stat_out"
+contains "bstat shows an inode" "inode: " "$stat_out"
+contains "bstat shows the link count" "links: 1" "$stat_out"
+contains "bstat shows the device" "device: " "$stat_out"
+contains "bstat shows mtime" "mtime: " "$stat_out"
+contains "bstat shows ctime" "ctime: " "$stat_out"
 
+dir_stat="$("$BIN" bstat "$work/dir")"
+contains "bstat names a directory kind" "kind: directory" "$dir_stat"
+
+set +e
+"$BIN" bstat "$work/missing" >/dev/null 2>"$work/err.txt"
+status=$?
+set -e
+check_status "bstat missing file exits 1" 1 "$status"
+check "bstat missing file message" "bstat: $work/missing: cannot stat" "$(cat "$work/err.txt")"
+
+# --- benv --------------------------------------------------------------------
 check "benv filters by name" "BLOOD_LINUX_TEST=ok" "$(BLOOD_LINUX_TEST=ok "$BIN" benv BLOOD_LINUX_TEST)"
-check "benv prints nothing for an unset name" "" "$("$BIN" benv BLOOD_LINUX_UNSET)"
+contains "benv prints the whole environment" "PATH=" "$("$BIN" benv)"
+set +e
+"$BIN" benv BLOOD_LINUX_UNSET >/dev/null 2>&1
+status=$?
+set -e
+check_status "benv exits 1 for an unset name" 1 "$status"
+check "benv prints nothing for an unset name" "" "$("$BIN" benv BLOOD_LINUX_UNSET || true)"
 
+# --- buname ------------------------------------------------------------------
 check "buname -s is Linux on Linux" "Linux" "$("$BIN" buname -s)"
 check "buname -r is non-empty" "0" "$([ -n "$("$BIN" buname -r)" ] && echo 0 || echo 1)"
+check "buname -n is non-empty" "0" "$([ -n "$("$BIN" buname -n)" ] && echo 0 || echo 1)"
 check "buname -m names the machine" "0" "$(case "$("$BIN" buname -m)" in x86_64|aarch64) echo 0 ;; *) echo 1 ;; esac)"
+check "buname -v is non-empty" "0" "$([ -n "$("$BIN" buname -v)" ] && echo 0 || echo 1)"
 check "buname -a prints every field" "0" "$([ -n "$("$BIN" buname -a)" ] && echo 0 || echo 1)"
+contains "buname -a starts with the kernel name" "Linux " "$("$BIN" buname -a)"
 
-start=$(date +%s)
-"$BIN" bsleep 1
-elapsed=$(( $(date +%s) - start ))
-if [ "$elapsed" -ge 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL bsleep 1 returned before a second passed" >&2; fi
+# --- bsleep ------------------------------------------------------------------
+"$BIN" bsleep 0
+start=$(date +%s%N)
+"$BIN" bsleep 0.25
+end=$(date +%s%N)
+elapsed_ms=$(( (end - start) / 1000000 ))
+if [ "$elapsed_ms" -ge 200 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL bsleep 0.25 returned after ${elapsed_ms}ms" >&2; fi
 
 set +e
 "$BIN" bsleep soon >/dev/null 2>"$work/err.txt"
 status=$?
 set -e
 check_status "bsleep rejects a bad duration" 2 "$status"
-check "bsleep bad duration message" "bsleep: 'soon': not a whole number of seconds" "$(cat "$work/err.txt")"
+check "bsleep bad duration message" "bsleep: 'soon': not a number of seconds" "$(cat "$work/err.txt")"
+set +e
+"$BIN" bsleep >/dev/null 2>"$work/err.txt"
+status=$?
+set -e
+check_status "bsleep without a duration exits 2" 2 "$status"
+check "bsleep usage message" "usage: blood-linux bsleep <seconds>" "$(cat "$work/err.txt")"
 
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
