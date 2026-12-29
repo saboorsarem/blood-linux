@@ -10,13 +10,13 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 
 ### Added
 
-- **`bls [-l] [-a] [-h] [-R] [--color[=auto|never|always]] [path...]`** — lists a directory sorted byte by byte; `-l` prints mode, size and mtime, `-a` includes dot files, `-h` prints human-readable sizes (`1.5 KiB`) with `-l`, `-R` descends into subdirectories under a `path:` header, and `--color` paints directories blue, symlinks cyan and executables green (`auto` only on a terminal and honours `NO_COLOR`). A file operand is named directly; several operands are separated by a blank line.
-- **`bcat [file...]`** — prints file contents over `std.sys.Fs.read`, one file after another. With no file operand, or where `-` is named, it copies standard input to standard output through `std.sys.Stdio.read_in`.
+- **`bls [-l] [-a] [-h] [-i] [-R] [-t|-S|-r] [--sort=name|time|size] [--color[=auto|never|always]] [path...]`** — lists a directory; `-l` prints mode, size and mtime with `name -> target` for symlinks, `-a` adds dot files plus `.` and `..`, `-h` prints human-readable sizes (`1.5 KiB`) with `-l`, `-i` adds the inode column, `-R` descends into real subdirectories under a `path:` header (never into symlinks), `-t` sorts newest first by mtime, `-S` largest first by size, `-r` reverses the order, `--sort=` is the long form, and `--color` paints directories blue, symlinks cyan and executables green. A file operand is named directly; several operands are separated by a blank line.
+- **`bcat [file...]`** — streams file contents chunk by chunk over `std.sys.Fs.open` + `std.sys.Fs.read_some`. With no file operand, or where `-` is named, it copies standard input to standard output through `std.sys.Stdio.read_in`.
 - **`becho [-n] [text...]`** — echoes its arguments joined by single spaces; `-n` omits the trailing newline, `--` ends flags, and arguments are printed verbatim.
 - **`bstat <file...>`** — prints `file`, `kind`, `size`, `mode` (octal and `-rw-r--r--`), `inode`, `links`, `device`, `mtime` and `ctime` for each path.
 - **`benv [name...]`** — prints the environment as sorted `NAME=VALUE` lines, or only the names given; exits 1 when none of the named variables is set.
 - **`buname [-snrvm] [-a]`** — kernel name, host, release, version and machine; `-a` selects every field.
-- **`bsleep <seconds>`** — pauses for whole or fractional seconds (`2`, `0.25`, `.5`) on `std.time.sleep`.
+- **`bsleep <duration>`** — pauses for a decimal number of seconds (`2`, `0.25`, `.5`) with an optional unit suffix (`ms`, `s`, `m`, `h`, `d`: `500ms`, `1.5s`, `2m`, `1h`, `1d`) on `std.time.sleep`.
 - **`btrue` / `bfalse`** — exit 0 and exit 1.
 - **`--version`, `--help` and per-tool `--help`** — the version, the overall usage text, and a usage line plus flag note for each tool.
 - **Blood tests** in `src/*_tests.blood` for argument parsing of every flag, size/mode/duration formatting, sorting, the environment filter, standard input, colours, recursion and every tool's output and exit code, using the standard library's in-memory layers.
@@ -45,22 +45,28 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
   Standard input works with no operand or with `-`, including empty input.
 - **`bstat` symlinks:** a symlink reports `kind: symlink` plus a final `target:` line with
   `(missing)` when the target does not exist, and exits 0; field order is fixed.
-- **`bsleep` validation:** negative numbers, `NaN`, `inf`, `1e3`, unit suffixes, more than nine
-  fraction digits and values above 9223372036 seconds are all rejected with exit 2.
+- **`bsleep` validation:** negative numbers, `NaN`, `inf`, `1e3`, unknown or uppercase suffixes,
+  compound forms (`1h30m`), more than nine fraction digits and values above 292 years are all
+  rejected with exit 2.
 - **`becho`:** empty arguments, embedded newlines, `--`, and repeated `-n` are covered by tests.
-- **Tests:** 42 Blood tests and 88 shell integration checks, including a link loop, a 3 MB file
-  compared byte for byte, permission-denied paths (skipped when run as root) and a measured
-  fractional sleep.
+- **Colour precedence:** `--color=never`/`--color=always` override the environment; `--color=auto`
+  honours `NO_COLOR` (which wins), then `FORCE_COLOR` and `CLICOLOR_FORCE`, then whether stdout is
+  a terminal.
+- **Tests:** 51 Blood tests and 116 shell integration checks, including a link loop, a 3 MB file
+  compared byte for byte, permission-denied paths (skipped when run as root), inode and sort-key
+  columns, colour precedence, and measured fractional and `ms` sleeps.
 
 ### Known limits — BLOCKED
 
 - Standalone per-tool binaries: a package has a single entry point.
 - `buname` cannot call `uname(2)` itself: Blood 0.0.26 exposes it only as a raw extern service that needs the `.Ffi` capability, which this project does not take.
 - `bstat` cannot print an owner, group or access time: `std.sys.Stat` carries none of them.
-- `bsleep` takes a plain decimal number of seconds; no `ms`/`s`/`m` suffixes, and no report of an interrupted sleep.
-- `bls` does not print symlink targets, sorting keys, or `.`/`..`.
-- Colour honours `NO_COLOR` but not `FORCE_COLOR` or `CLICOLOR_FORCE`.
+- `bsleep` cannot report an interrupted sleep: `std.sys.Clock` gives no `EINTR` indication.
+- `bls` has no block column (`-s`), no `-d`/`-F`, and does not descend into a symlinked directory.
+- Colour honours `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE`, but not `CLICOLOR=0` or
+  `TERM=dumb`.
 
-Each is documented with a design note in `GAP_ANALYSIS.md`.
+Each is documented with its exact reason and what Blood would need to unblock it in
+`GAP_ANALYSIS.md`.
 
 [0.1.0]: https://github.com/saboorsarem/blood-linux/releases/tag/v0.1.0

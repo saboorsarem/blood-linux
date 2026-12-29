@@ -14,13 +14,13 @@ One binary, one subcommand per tool. `blood-linux <tool> --help` prints that too
 
 | Command | What it does |
 | --- | --- |
-| `blood-linux bls [-l] [-a] [-h] [-R] [--color] [path...]` | list a directory, sorted byte by byte |
+| `blood-linux bls [-l] [-a] [-h] [-i] [-R] [-t\|-S\|-r] [--color] [path...]` | list a directory: details, dot files, human sizes, inodes, recursion, sort keys, colour |
 | `blood-linux bcat [file...]` | stream files to standard output, or copy standard input when no file is named (`-` also reads standard input) |
 | `blood-linux becho [-n] [text...]` | print arguments joined by spaces, `-n` omits the newline |
 | `blood-linux bstat <file...>` | kind, size, mode, inode, links, device, mtime and ctime |
 | `blood-linux benv [name...]` | environment as sorted `NAME=VALUE` lines, optionally narrowed to names |
 | `blood-linux buname [-snrvm] [-a]` | kernel name, host, release, version and machine |
-| `blood-linux bsleep <seconds>` | pause for whole or fractional seconds |
+| `blood-linux bsleep <duration>` | pause for seconds (`2`, `0.25`) or with a unit (`500ms`, `1.5s`, `2m`, `1h`, `1d`) |
 | `blood-linux btrue` / `blood-linux bfalse` | exit 0 / exit 1 |
 | `blood-linux --version` / `--help` | version and usage |
 
@@ -35,8 +35,12 @@ blood-linux bls -l /etc
 blood-linux bls -lh /var/log
 blood-linux bls -la
 blood-linux bls -R src
+blood-linux bls -li /etc              # inode, mode, size, mtime and name
+blood-linux bls -S                    # largest first        -t  newest first
+blood-linux bls -Sr                   # smallest first       -tr oldest first
+blood-linux bls --sort=size /tmp      # long form of a sort key
 blood-linux bls --color /tmp          # ANSI colours: blue dirs, cyan links, green executables
-blood-linux bls --color=auto /tmp     # colour only when stdout is a terminal
+blood-linux bls --color=auto /tmp     # colour on a terminal, or with FORCE_COLOR=1
 
 # read files or pipe something in
 blood-linux bcat README.md
@@ -63,6 +67,7 @@ blood-linux buname -a
 # wait and exit codes
 blood-linux bsleep 2
 blood-linux bsleep 0.25
+blood-linux bsleep 500ms              # also 1.5s, 2m, 1h, 1d
 blood-linux btrue;  echo $?           # 0
 blood-linux bfalse; echo $?           # 1
 ```
@@ -74,10 +79,15 @@ blood-linux bfalse; echo $?           # 1
 | Flag | Effect |
 | --- | --- |
 | `-l`, `--long` | mode, size, mtime and name; symlinks gain ` -> target` |
-| `-a`, `--all` | include dot files (and descend into dot directories with `-R`) |
+| `-a`, `--all` | include dot files plus `.` and `..` (and descend into dot directories with `-R`) |
+| `-i`, `--inode` | print the inode number as the first column of `-l` |
+| `-t` | sort by modification time, newest first |
+| `-S` | sort by size, largest first |
+| `-r`, `--reverse` | reverse the order |
+| `--sort=name\|time\|size` | long form of the sort key (`--sort=name` is the default) |
 | `-h`, `--human-readable` | sizes in the shortest unit that fits (`1.5 KiB`) instead of raw bytes; only with `-l` |
 | `-R`, `--recursive` | list subdirectories after their parent, each under a `path:` header |
-| `--color`, `--color=always\|never\|auto` | ANSI colours; `auto` paints only on a terminal and honours `NO_COLOR` |
+| `--color`, `--color=always\|never\|auto` | ANSI colours; `auto` paints only on a terminal |
 | `--` | end of flags: every later argument is a path, even if it starts with `-` |
 
 `bstat` prints one `key: value` line per field, always in this order: `file`, `kind`, `size`,
@@ -172,12 +182,13 @@ native Linux x86_64 build and the integration tests on `ubuntu-latest`.
   this project does not take.
 - `bstat` prints only the fields `std.sys.Stat` carries — no owner, group, or access time.
 - One binary with subcommands only: Blood packages have one entry point.
-- `bsleep` takes seconds with up to nine fraction digits; no `ms`/`s`/`m` suffixes, and an
-  interrupted sleep is not reported.
-- `bls` sorts by bytes always; no sort keys (`-t`, `-S`, `-r`), no inode or block columns and no
-  `.`/`..` entries. Symlink targets appear only in `-l`.
-- Colour: `--color=auto` checks whether stdout is a terminal and `NO_COLOR`; `FORCE_COLOR` and
-  `CLICOLOR_FORCE` are not consulted.
+- `bsleep` takes a decimal number with an optional `ms`, `s`, `m`, `h` or `d` unit and up to nine
+  fraction digits; an interrupted sleep is not reported.
+- `bls` has no block columns (`-s`), no `-d`/`-F`, and does not descend into a symlinked
+  directory; symlink targets appear only in `-l`.
+- Colour precedence for `--color=auto`: `NO_COLOR` set and non-empty disables colour and wins over
+  `FORCE_COLOR` and `CLICOLOR_FORCE`; either of those set to anything but `0` enables colour; then
+  stdout must be a terminal. `--color=never` and `--color=always` override both variables.
 
 The full list, with design notes, is in [GAP_ANALYSIS.md](GAP_ANALYSIS.md).
 

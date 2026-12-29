@@ -6,7 +6,12 @@ What Blood 0.0.26 does not provide for these tools yet, what `blood-linux` does 
 
 A Blood package has one entry point (`entry: "blinux.main"`), so `bls`, `bcat` and the rest are subcommands of one `blood-linux` binary rather than nine separate executables.
 
-*Design note:* the binary already receives `argv[0]` through `std.os.args()`. A future version can dispatch on the program name when it ends in `bls`, `bcat`, … so symlinks named after the tools work without a second build.
+*Design note:* the binary already receives the argument list through `std.os.args()`. A future
+version can dispatch on the program name from `std.sys.Process.self_path` when it ends in `bls`,
+`bcat`, … so symlinks named after the tools work without a second build.
+
+*What would unblock it:* a `package.blood` that can name more than one entry point, or a build
+mode that emits one binary per entry.
 
 ## BLOCKED — `buname` has no uname(2) syscall it may call
 
@@ -24,7 +29,10 @@ What `buname` reads instead:
 
 Consequences: without `/proc` (a chroot, an unusual container) `-r` and `-v` print `unknown`; `-a` stands for every field the tool knows and there is no separate OS-name field (`-o`); `-m` reports the build target's CPU, which is what `uname -m` reports for a normal build. The tool never prints a value it did not read.
 
-*Design note:* when the project is willing to take the `.Ffi` capability for a standard-library binding only — no hand-written foreign code — `buname` can call `std.os.UnameSys.uname` directly and drop the `/proc` fallback.
+*What would unblock it:* either a safe `std` wrapper that calls `uname(2)` without asking the
+package for `.Ffi` (the way `std.sys.Env.hostname()` already does internally), or a decision to
+take `.Ffi` for that one standard-library binding — no hand-written foreign code. Then `buname`
+can call `std.os.UnameSys.uname` directly and drop the `/proc` fallback.
 
 ## BLOCKED — `bstat` prints only the fields `std.sys.Stat` carries
 
@@ -36,47 +44,64 @@ Missing from the type, so missing from the output:
 - **access time** (`atime`) — the type carries modification and change times only;
 - **block count, block size, filesystem type** — not carried.
 
-*Design note:* the fields would slot into the existing `key: value` output without changing the exit codes. Add them when `std.sys.Stat` carries them.
+*What would unblock it:* `uid`, `gid` and `atime` added to `std.sys.Stat` — the kernel's
+`statx(2)` already returns them, and they would slot into the existing `key: value` output
+without changing the exit codes.
 
 ## BLOCKED — colour policy is local, not `std.sys.ColorMode`
 
-`std.sys.ColorMode.is_enabled` needs `std.os.Libc` for its Windows virtual-terminal path. `bls` implements the same three-way choice in six lines (`--color=always|never|auto`): `always` paints, `never` does not, `auto` paints only when `std.sys.Stdio.is_tty(1)` is true and `NO_COLOR` is empty.
+`std.sys.ColorMode.is_enabled` needs `std.os.Libc` for its Windows virtual-terminal path.
+`bls` implements the same policy in a few lines (`--color=always|never|auto`), in this precedence:
 
-Not honoured: `FORCE_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, `TERM=dumb`, and enabling virtual-terminal processing on a legacy Windows console.
+1. `--color=never` -> no colour; `--color=always` -> colour, whatever the environment says.
+2. `--color=auto`: `NO_COLOR` set and non-empty -> no colour (it wins over everything below);
+   else `FORCE_COLOR` or `CLICOLOR_FORCE` set to anything but `0` -> colour;
+   else colour only when `std.sys.Stdio.is_tty(1)` is true.
+
+Not honoured: `CLICOLOR=0`, `TERM=dumb`, and enabling virtual-terminal processing on a legacy
+Windows console. *What would unblock it:* offering `std.sys.ColorMode.is_enabled` without the
+`Libc` dependency — the helper only reads `Env`, `Stdio` and `Libc` to reach
+`enable_vt_if_console`, which is a no-op on Linux.
 
 ## BLOCKED — `bls` extras
 
-Implemented: `-l` (with symlink targets and `(broken)` marks), `-a`, `-h`, `-R` (loop-safe),
-`--color`, `--` and multiple paths. Not implemented:
+Implemented: `-l` (symlink targets, `(broken)` marks), `-a` (dot files plus `.` and `..`), `-h`,
+`-i`, `-R` (loop-safe), `-t`, `-S`, `-r`, `--sort=`, `--reverse`, `--color`, `--` and multiple
+paths. Not implemented:
 
-- sort keys (`-t`, `-S`, `-r`), `-d`, `-F`/`--classify`, and the inode (`-i`) and block (`-s`)
-  columns;
-- `.` and `..` entries — `std.sys.Fs.list` does not report them, and synthesising them would
-  need identity and parent-inode reads the service does not offer;
-- recursive descent into a symlinked directory (`-R` lists the link and stops). This is the
-  safety choice: following links could loop forever, and the link target's identity would need
-  the `(dev, inode)` set that `std.sys.Stat.file_id` exists for.
+- the block column (`-s`) and owner/group columns (`-o`, `-g`) — `std.sys.Stat` carries no block
+  count and no `uid`/`gid`;
+- `-d` (list a directory itself), `-F`/`--classify` marks;
+- recursive descent into a symlinked directory: `-R` lists the link and stops. This is the
+  safety choice, and the link target's identity would need the `(dev, inode)` pair
+  `std.sys.Stat.file_id` returns.
 
-*What would unblock it:* nothing for `-i` — `std.sys.Stat.inode` is already exposed; it is simply
-not wired yet. Sort keys and `-F` are pure Blood on top of the current entry read. `.`/`..` need
-a list call that reports them, or a way to build their stats.
+*What would unblock it:* the `-d` and `-F` forms are pure Blood on the current entry read;
+`-s`/`-o`/`-g` need `std.sys.Stat` to carry blocks and ownership.
 
-## BLOCKED — `bsleep` cannot append units
+## BLOCKED — `bsleep` cannot report an interrupted sleep
 
-`bsleep` accepts whole or fractional seconds (`2`, `0.25`, `.5`, up to nine fraction digits)
-because `std.time` exposes `Duration` constructors (`seconds`, `millis`, `nanos`), so the tool
-parses the digits itself and multiplies. Unit suffixes (`500ms`, `1m`) are **not** accepted: the
-argument grammar is a plain decimal number of seconds, and the tool exits 2 on anything else.
+`bsleep` accepts a non-negative decimal number with an optional unit suffix (`ms`, `s`, `m`, `h`,
+`d`) and up to nine fraction digits: `2`, `0.25`, `.5`, `500ms`, `1.5s`, `2m`, `1h`, `1d`. The
+tool parses the number itself and multiplies by the unit's nanoseconds using `std.time.nanos`.
+Anything else exits 2: negatives, `NaN`, `inf`, `1e3`, unknown or uppercase suffixes, compound
+forms (`1h30m`), a lone `.`, or a value longer than 292 years.
 
-`std.sys.Clock` also does not report whether the sleep was interrupted, so the exit code cannot
-distinguish a completed sleep from an interrupted one.
+`std.sys.Clock` does not report whether the sleep was interrupted, so the exit code cannot
+distinguish a completed sleep from an interrupted one. *What would unblock it:* a
+`std.time.sleep` that returns the remaining duration, or an `EINTR` indication.
 
-*Design note:* suffix parsing is pure Blood on top of `Duration`; it was left out to keep
-`bsleep`'s grammar the same as `sleep(1)`'s seconds argument. *What would unblock it:* nothing
-from std for suffixes; for interruption, a `std.time.sleep` that returns the remaining duration or
-an `EINTR` indication.
+## Closed in this pass
 
-## Hardened in this pass
+- **`bls -i`** — the inode column, read from `std.sys.Stat.inode`.
+- **Sort keys** — `-t` (newest first by mtime), `-S` (largest first by size), `-r` (reverse) and
+  the long forms `--sort=name|time|size`, `--reverse`; ties break by name.
+- **`.` and `..`** — listed with `-a` (the directory's own stat and its parent's, found by
+  `parent_path`), never used as recursion targets.
+- **`bsleep` units** — `ms`, `s`, `m`, `h`, `d` with strict validation.
+- **`FORCE_COLOR`** — honoured by `--color=auto`, with `NO_COLOR` taking precedence.
+
+## Hardened in the previous pass
 
 - **Symlinks in `bls`** — `std.sys.Fs.read_link` is exposed, so `-l` prints `name -> target`.
   Dangling links are marked `(broken)`; detection resolves the path
