@@ -347,3 +347,126 @@ check "bcat prints no error against an early-closed reader" "" "$(cat "$work/err
 
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
+
+# --- bwc ---------------------------------------------------------------------
+printf 'one two\nthree\n' > "$work/wc.txt"
+check "bwc counts a file" "2 3 14" "$("$BIN" bwc "$work/wc.txt" | awk '{print $1, $2, $3}')"
+check "bwc -l counts lines only" "2" "$("$BIN" bwc -l "$work/wc.txt" | awk '{print $1}')"
+check "bwc -c counts bytes only" "14" "$("$BIN" bwc -c "$work/wc.txt" | awk '{print $1}')"
+check "bwc -lw counts lines and words" "2 3" "$("$BIN" bwc -lw "$work/wc.txt" | awk '{print $1, $2}')"
+check "bwc counts standard input" "2 3 14" "$(printf 'one two\nthree\n' | "$BIN" bwc | awk '{print $1, $2, $3}')"
+check "bwc prints a total for several files" "2" "$("$BIN" bwc "$work/wc.txt" "$work/wc.txt" | tail -1 | awk '{print $1}')"
+set +e
+"$BIN" bwc "$work/missing.txt" >/dev/null 2>"$work/err.txt"
+status=$?
+set -e
+check_status "bwc missing file exits 1" 1 "$status"
+check "bwc missing file message" "bwc: cannot read '$work/missing.txt'" "$(cat "$work/err.txt")"
+
+# --- bhead / btail -----------------------------------------------------------
+printf 'l1\nl2\nl3\nl4\n' > "$work/lines.txt"
+check "bhead prints the first two lines" "$(printf 'l1\nl2')" "$("$BIN" bhead -n 2 "$work/lines.txt")"
+check "bhead defaults to ten lines" "4" "$("$BIN" bhead "$work/lines.txt" | wc -l | tr -d ' ')"
+check "bhead reads standard input" "l1" "$(printf 'l1\nl2\n' | "$BIN" bhead -n1)"
+check "btail prints the last line" "l4" "$("$BIN" btail -n 1 "$work/lines.txt")"
+check "btail prints the last two lines" "$(printf 'l3\nl4')" "$("$BIN" btail -n 2 "$work/lines.txt")"
+check "btail reads standard input" "b" "$(printf 'a\nb\n' | "$BIN" btail --lines=1 -)"
+set +e
+"$BIN" bhead -x >/dev/null 2>"$work/err.txt"
+status=$?
+set -e
+check_status "bhead rejects an unknown flag" 2 "$status"
+check "bhead usage message" "usage: blood-linux bhead [-n N] [file]" "$(cat "$work/err.txt")"
+set +e
+"$BIN" btail "$work/missing.txt" >/dev/null 2>"$work/err.txt"
+status=$?
+set -e
+check_status "btail missing file exits 1" 1 "$status"
+check "btail missing file message" "btail: cannot read '$work/missing.txt'" "$(cat "$work/err.txt")"
+
+# --- bmkdir / brmdir ---------------------------------------------------------
+"$BIN" bmkdir "$work/made"
+check_status "bmkdir creates a directory" 0 "$([ -d "$work/made" ] && echo 0 || echo 1)"
+set +e
+"$BIN" bmkdir "$work/made" 2>"$work/err.txt"
+status=$?
+set -e
+check_status "bmkdir on an existing path exits 1" 1 "$status"
+check "bmkdir existing path message" "bmkdir: cannot create directory '$work/made'" "$(cat "$work/err.txt")"
+"$BIN" bmkdir -p "$work/deep/er/still"
+check_status "bmkdir -p makes parents" 0 "$([ -d "$work/deep/er/still" ] && echo 0 || echo 1)"
+"$BIN" brmdir "$work/deep/er/still"
+check_status "brmdir removes an empty directory" 0 "$([ -d "$work/deep/er/still" ] && echo 1 || echo 0)"
+set +e
+"$BIN" brmdir "$work/deep" 2>"$work/err.txt"
+status=$?
+set -e
+check_status "brmdir on a non-empty directory exits 1" 1 "$status"
+check "brmdir non-empty message" "brmdir: cannot remove '$work/deep'" "$(cat "$work/err.txt")"
+set +e
+"$BIN" brmdir "$work/wc.txt" 2>"$work/err.txt"
+status=$?
+set -e
+check_status "brmdir on a file exits 1" 1 "$status"
+check "brmdir file message" "brmdir: not a directory '$work/wc.txt'" "$(cat "$work/err.txt")"
+set +e
+"$BIN" bmkdir >/dev/null 2>"$work/err.txt"
+status=$?
+set -e
+check_status "bmkdir without an operand exits 2" 2 "$status"
+
+# --- btouch ------------------------------------------------------------------
+"$BIN" btouch "$work/touched.txt"
+check_status "btouch creates a file" 0 "$([ -f "$work/touched.txt" ] && echo 0 || echo 1)"
+touch -d '2000-01-01 00:00:00Z' "$work/touched.txt"
+"$BIN" btouch "$work/touched.txt"
+check_status "btouch updates mtime" 0 "$([ "$(date -r "$work/touched.txt" +%Y)" -ge 2026 ] && echo 0 || echo 1)"
+set +e
+"$BIN" btouch "$work/no/such/dir/f.txt" 2>"$work/err.txt"
+status=$?
+set -e
+check_status "btouch on a missing directory exits 1" 1 "$status"
+check "btouch error message" "btouch: cannot touch '$work/no/such/dir/f.txt'" "$(cat "$work/err.txt")"
+
+# --- brm ---------------------------------------------------------------------
+printf 'bye\n' > "$work/bye.txt"
+"$BIN" brm "$work/bye.txt"
+check_status "brm removes a file" 0 "$([ -e "$work/bye.txt" ] && echo 1 || echo 0)"
+set +e
+"$BIN" brm "$work/bye.txt" 2>"$work/err.txt"
+status=$?
+set -e
+check_status "brm on a missing file exits 1" 1 "$status"
+check "brm missing file message" "brm: cannot remove '$work/bye.txt': no such file or directory" "$(cat "$work/err.txt")"
+set +e
+"$BIN" brm -f "$work/bye.txt"
+status=$?
+set -e
+check_status "brm -f ignores a missing file" 0 "$status"
+mkdir -p "$work/rmtree/sub" && printf x > "$work/rmtree/sub/f.txt"
+set +e
+"$BIN" brm "$work/rmtree" 2>"$work/err.txt"
+status=$?
+set -e
+check_status "brm on a directory without -r exits 1" 1 "$status"
+check "brm directory message" "brm: cannot remove '$work/rmtree': is a directory" "$(cat "$work/err.txt")"
+"$BIN" brm -r "$work/rmtree"
+check_status "brm -r removes a tree" 0 "$([ -e "$work/rmtree" ] && echo 1 || echo 0)"
+printf 'a\n' > "$work/ask-y.txt"; printf 'b\n' > "$work/ask-n.txt"
+printf 'y\n' | "$BIN" brm -i "$work/ask-y.txt" 2>/dev/null
+check_status "brm -i removes on yes" 0 "$([ -e "$work/ask-y.txt" ] && echo 1 || echo 0)"
+printf 'n\n' | "$BIN" brm -i "$work/ask-n.txt" 2>/dev/null
+check_status "brm -i keeps the file on no" 0 "$([ -e "$work/ask-n.txt" ] && echo 0 || echo 1)"
+set +e
+"$BIN" brm >/dev/null 2>&1
+status=$?
+set -e
+check_status "brm without an operand exits 2" 2 "$status"
+
+# --- bls -d and -F -----------------------------------------------------------
+check "bls -d names a directory itself" "$work/dir" "$("$BIN" bls -d "$work/dir")"
+classify_out=$("$BIN" bls -F "$work/links")
+contains "bls -F marks directories" "sub/" "$classify_out"
+contains "bls -F marks symlinks" "link@" "$classify_out"
+check "bls -Fl shows a marked link with its target" "link@ -> a.txt" "$("$BIN" bls -Fl "$work/links" | awk '{print $4, $5, $6}')"
+check "bls -Fd marks the directory itself" "$work/dir/" "$("$BIN" bls -Fd "$work/dir")"

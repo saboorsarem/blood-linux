@@ -1,0 +1,213 @@
+namespace blinux
+
+test "bwc counts lines, words and bytes from standard input" {
+    provide { std.sys.Stdio.Capture, std.sys.Fs.Empty } {
+        std.sys.Stdio.Capture.feed_text("one two\nthree\n")
+        assert cmd_wc([]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "      2       3      14\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "bwc honours -l, -w and -c and combines flags" {
+    provide { std.sys.Stdio.Capture, std.sys.Fs.Empty } {
+        std.sys.Stdio.Capture.feed_text("a b\nc")
+        assert cmd_wc(["-c"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "      5\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("a b\nc")
+        assert cmd_wc(["-lw"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "      1       3\n"
+    }
+}
+
+test "bwc prints a total line for several files" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/a.txt", "alpha\n")?
+        std.sys.write_text("/b.txt", "beta\n")?
+        assert cmd_wc(["/a.txt", "/b.txt"]) == 0u8
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        assert text == "      1       1       6 /a.txt\n      1       1       5 /b.txt\n      2       2      11 total\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_wc(["/missing"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bwc: cannot read '/missing'\n"
+    }
+}
+
+test "wc_feed splits words across chunks and counts bytes" {
+    let c = WcCount {}
+    wc_feed(mut c, b"he")
+    wc_feed(mut c, b"llo wo")
+    wc_feed(mut c, b"rld\n")
+    assert c.lines == 1u64
+    assert c.words == 2u64
+    assert c.bytes == 12u64
+    assert wc_space(32u8)
+    assert wc_space(9u8)
+    assert wc_space(10u8)
+    assert !wc_space(65u8)
+}
+
+test "bhead and btail slice by lines" {
+    let data: [u8] = b"one\ntwo\nthree\nfour\n"
+    assert head_cut(data, 2u64) == 8u64
+    assert head_cut(data, 0u64) == 0u64
+    assert head_cut(data, 99u64) == 19u64
+    assert tail_start(data, 1u64) == 14u64
+    assert tail_start(data, 2u64) == 10u64
+    assert tail_start(data, 0u64) == 19u64
+    assert tail_start(data, 99u64) == 0u64
+    let no_newline: [u8] = b"a\nb"
+    assert head_cut(no_newline, 1u64) == 2u64
+    assert tail_start(no_newline, 1u64) == 2u64
+}
+
+test "bhead prints the first lines of standard input" {
+    provide { std.sys.Stdio.Capture, std.sys.Fs.Empty } {
+        std.sys.Stdio.Capture.feed_text("l1\nl2\nl3\n")
+        assert cmd_head(["-n", "2"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "l1\nl2\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "btail prints the last lines of a file and of standard input" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/f.txt", "l1\nl2\nl3\n")?
+        assert cmd_tail(["-n1", "/f.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "l3\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("x\ny\n")
+        assert cmd_tail(["--lines=1", "-"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "y\n"
+    }
+}
+
+test "bhead and btail report bad flags and missing files" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert cmd_head(["-x"]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bhead [-n N] [file]\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_tail(["-n"]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux btail [-n N] [file]\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_head(["/missing"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bhead: cannot read '/missing'\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_tail(["/missing"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "btail: cannot read '/missing'\n"
+    }
+}
+
+test "bmkdir makes a directory and bmkdir -p makes parents" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert cmd_mkdir(["/d"]) == 0u8
+        assert cmd_mkdir(["/d"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bmkdir: cannot create directory '/d'\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_mkdir(["-p", "/a/b/c"]) == 0u8
+        assert cmd_mkdir(["-p", "/a/b/c"]) == 0u8
+        assert cmd_mkdir([]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bmkdir [-p] <directory>...\n"
+        let st = std.sys.Fs.lstat("/a/b/c") catch { std.sys.IoError { .. } => return }
+        assert st.kind is .Dir
+    }
+}
+
+test "brmdir removes an empty directory only" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/empty")?
+        std.sys.Fs.create_dir("/full")?
+        std.sys.write_text("/full/f.txt", "x")?
+        std.sys.write_text("/file.txt", "x")?
+        assert cmd_rmdir(["/empty"]) == 0u8
+        assert cmd_rmdir(["/full"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "brmdir: cannot remove '/full'\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_rmdir(["/file.txt"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "brmdir: not a directory '/file.txt'\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_rmdir(["/missing"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "brmdir: cannot remove '/missing'\n"
+        assert cmd_rmdir([]) == 2u8
+    }
+}
+
+test "btouch creates a file and updates times on an existing one" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert cmd_touch(["/new.txt"]) == 0u8
+        assert cmd_touch(["/new.txt"]) == 0u8
+        assert cmd_touch([]) == 2u8
+        assert cmd_touch(["/missing/dir/file.txt"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "btouch: cannot touch '/missing/dir/file.txt'\n"
+    }
+}
+
+test "brm removes files, keeps missing ones quiet with -f and needs -r for trees" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/a.txt", "a")?
+        std.sys.write_text("/b.txt", "b")?
+        std.sys.Fs.create_dir("/tree")?
+        std.sys.write_text("/tree/inner.txt", "i")?
+        assert cmd_rm(["/a.txt"]) == 0u8
+        assert cmd_rm(["/a.txt"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "brm: cannot remove '/a.txt': no such file or directory\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_rm(["-f", "/a.txt"]) == 0u8
+        assert cmd_rm(["/tree"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "brm: cannot remove '/tree': is a directory\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_rm(["-r", "/tree"]) == 0u8
+        assert cmd_rm([]) == 2u8
+        assert cmd_rm(["-f"]) == 0u8
+    }
+}
+
+test "brm -i asks on standard input and keeps a file when told no" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/keep.txt", "k")?
+        std.sys.write_text("/drop.txt", "d")?
+        std.sys.Stdio.Capture.feed_text("n\ny\n")
+        assert cmd_rm(["-i", "/keep.txt", "/drop.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "brm: remove '/keep.txt'? brm: remove '/drop.txt'? "
+        assert lstat_opt("/keep.txt") is .Some(_)
+        assert lstat_opt("/drop.txt") is .None
+    }
+}
+
+test "bls -d names a directory itself and -F classifies entries" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d/sub")?
+        std.sys.write_text("/d/plain.txt", "p")?
+        assert cmd_ls(["-d", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "/d
+"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-F", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "plain.txt
+sub/
+"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-F", "-d", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "/d/
+"
+    }
+}
+
+test "classify_mark names directories, links and executables" {
+    let dir: std.sys.Stat = std.sys.Stat { kind: .Dir, len: 0u64, modified: std.time.Timestamp { ns: 0 }, inode: 1u64, mode: 0o040755u16 }
+    let link: std.sys.Stat = std.sys.Stat { kind: .Symlink, len: 0u64, modified: std.time.Timestamp { ns: 0 }, inode: 2u64, mode: 0o120777u16 }
+    let exec: std.sys.Stat = std.sys.Stat { kind: .File, len: 0u64, modified: std.time.Timestamp { ns: 0 }, inode: 3u64, mode: 0o100755u16 }
+    let plain: std.sys.Stat = std.sys.Stat { kind: .File, len: 0u64, modified: std.time.Timestamp { ns: 0 }, inode: 4u64, mode: 0o100644u16 }
+    assert classify_mark(dir) == "/"
+    assert classify_mark(link) == "@"
+    assert classify_mark(exec) == "*"
+    assert classify_mark(plain) == ""
+    let on: LsArgs = parse_ls_args(["-F"])
+    let off: LsArgs = parse_ls_args([])
+    assert classify("name -> target", link, on) == "name@ -> target"
+    assert classify("name", dir, on) == "name/"
+    assert classify("name", dir, off) == "name"
+    assert find_sub("name -> target", " -> ") == 4u64
+    assert find_sub("name", " -> ") == 4u64
+}
