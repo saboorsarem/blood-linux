@@ -15,13 +15,13 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **`becho [-n] [text...]`** — echoes its arguments joined by single spaces; `-n` omits the trailing newline, `--` ends flags, and arguments are printed verbatim.
 - **`bstat <file...>`** — prints `file`, `kind`, `size`, `mode` (octal and `-rw-r--r--`), `inode`, `links`, `device`, `mtime` and `ctime` for each path.
 - **`bwc [-l] [-w] [-c] [file...]`** — counts lines, words and bytes, per file with a `total` line for several; standard input when no file or `-` is named. Files stream chunk by chunk and a word split across chunks still counts once.
-- **`bhead [-n N] [-c N] [file]` / `btail [-n N] [-c N] [file]`** — first or last N lines (default 10) or N bytes of a file or standard input, copied byte for byte, streamed: `bhead` stops at its limit, `btail` holds only the retained tail.
+- **`bhead [-n N] [-c N] [file...]` / `btail [-n N] [-c N] [file...]`** — first or last N lines (default 10) or N bytes of a file or standard input, copied byte for byte, streamed: `bhead` stops at its limit, `btail` holds only the retained tail. `-n -N` prints all but the last N lines (`-c -N` bytes), `-n +N` starts at line N (`-c +N` bytes), and several operands get `==> name <==` headers with a blank line between files.
 - **`bmkdir [-p] <directory>...`** — creates directories; `-p` makes missing parents and accepts an existing directory.
 - **`brmdir <directory>...`** — removes empty directories; a file or a full directory is an error.
 - **`btouch <file>...`** — creates an empty file, or sets an existing file's times to now with `std.sys.Fs.set_times`.
 - **`brm [-f] [-i] [-r] <path>...`** — removes files; `-f` ignores missing paths, `-i` asks first, `-r` removes directory trees.
-- **`bcp [-r] <source> <destination>`** — copies a file through `std.sys.Fs.copy_file_with`, or a directory tree step by step with `-r`; a destination that is an existing directory receives the source under its own name, and a recursive copy into the tree it is writing is refused.
-- **`bmv <source> <destination>`** — renames a file or directory in one `std.sys.Fs.rename`; a destination directory receives the source under its own name.
+- **`bcp [-r] [-i] [-n] <source> <destination>`** — copies a file through `std.sys.Fs.copy_file_with`, or a directory tree step by step with `-r`; a destination that is an existing directory receives the source under its own name, a recursive copy into the tree it is writing is refused, and `-n`/`-i` refuse or ask before replacing an existing destination.
+- **`bmv [-i] [-n] <source> <destination>`** — renames a file or directory in one `std.sys.Fs.rename`; a destination directory receives the source under its own name; `-n` refuses to replace (`bmv: not replacing 'b'`, exit 1) and `-i` asks first (`bmv: overwrite 'b'? `).
 - **`bdirname <path>...` / `bbasename <path>...`** — the directory part and the last component of each path, following the POSIX rules (`a/b` → `a`, a bare name → `.`, `/a` → `/`; trailing slashes ignored, `/` → `/`).
 - **`bls -d` and `-F`** — `-d` names a directory itself instead of its contents; `-F` marks directories `/`, symlinks `@` and executable files `*`.
 - **`benv [name...]`** — prints the environment as sorted `NAME=VALUE` lines, or only the names given; exits 1 when none of the named variables is set.
@@ -67,11 +67,14 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **Colour precedence:** `--color=never`/`--color=always` override the environment; `--color=auto`
   honours `NO_COLOR` (which wins), then `FORCE_COLOR` and `CLICOLOR_FORCE`, then whether stdout is
   a terminal.
-- **`bhead`/`btail` stream:** `bhead` reads chunk by chunk and stops at the `N`th newline or byte
+- **`--` ends flags everywhere:** the tools that take paths and no flags — `bcat`, `bstat`, `btouch`,
+  `brmdir`, `bdirname`, `bbasename`, `benv` — share one `operands` helper, so after `--` a name that
+  starts with `-` is an operand; `bcp` and `bmv` honour it in their own flag parsers.
+- **`bhead`/`btail` stream and take several files:** `bhead` reads chunk by chunk and stops at the `N`th newline or byte
   (`head_span`, `head_stop`), so an endless producer is cut off; `btail` keeps only the last `N`
   lines or bytes (`trim_tail`). On a 30 MB, 4-million-line file peak memory fell from about 62 MB
   to about 2 MB with identical output; `-c N` selects bytes.
-- **Tests:** 79 Blood tests, 227 shell integration checks and 104 coreutils conformance checks,
+- **Tests:** 86 Blood tests, 257 shell integration checks and 118 coreutils conformance checks,
   including a link loop, a 3 MB file compared byte for byte, a 200000-line file for `bhead`/`btail`
   and `-c`, an endless producer cut off by `bhead`, a link named `bls`/`bcat`/`btrue`/`bfalse`,
   permission-denied paths (skipped when run as root), inode and sort-key columns, colour precedence,
@@ -85,7 +88,7 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - `bsleep` cannot report an interrupted sleep: `std.sys.Clock` gives no `EINTR` indication.
 - `bls` has no block column (`-s`), `-F` marks fifos and sockets with nothing, and `-R` does not
   descend into a symlinked directory.
-- `bhead`/`btail` take one source per call (no `==> name <==` headers) and no negative counts; both accept `-c N` bytes and stream. `bwc` counts newline bytes as lines, like `wc`.
+- `bhead`/`btail` have no `-q`, `-v` or `-z`; `btail` must read to the end of its input (though it keeps only its tail). `bwc` counts newline bytes as lines, like `wc`.
 - `bcp` refuses a symbolic link rather than following or recreating it and does not copy modification times; `bmv` is one `rename(2)` and has no cross-filesystem fallback; there is no `bln`, `bchmod` or `bchown` (`std.sys.Fs` exposes no `symlink_at`/`chmod_at`/`chown_at`).
 - Colour honours `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE`, but not `CLICOLOR=0` or
   `TERM=dumb`.

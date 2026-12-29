@@ -21,6 +21,11 @@ Shipped in v0.1.0:
   producer is cut off), `btail` holds only the retained tail, and a 30 MB input peaks at about 2 MB
   of memory instead of 62 MB.
 - `argv[0]` dispatch: a link named after a tool runs that tool with its own arguments.
+- `bhead`/`btail` with several operands (`==> name <==` headers, a blank line between files, no
+  header for a file that could not be opened) and signed counts: `-n -N` all but the last `N`
+  lines (`-c -N` bytes), `-n +N` from line `N` (`-c +N` bytes).
+- `bmv`/`bcp` with `-i` (ask before replacing) and `-n` (never replace), and `--` to end flags in
+  every path-taking tool.
 - CI on `ubuntu-latest`: `blood check`, `blood lint src/` with zero findings, Blood unit tests,
   native x86_64 build, shell integration assertions and a coreutils conformance run.
 
@@ -28,10 +33,8 @@ What is left in this phase, all doable with what Blood 0.0.26 already exposes:
 
 | Item | Why | Where |
 | --- | --- | --- |
-| several operands for `bhead`/`btail` | `==> name <==` headers for two files (BUGS B12) | `src/head.blood` |
-| negative counts (`-n -2`, "all but the last two") | the parser takes a non-negative decimal | `src/args.blood` |
-| `bmv -i` / `-n` | overwrite a file only on request (BUGS B9) | `src/moveops.blood` |
-| `--` before a path that starts with `-` in every tool, not only `bls` | consistent argument conventions | `src/args.blood` |
+| `bhead`/`btail -q` / `-v` / `-z` | header and NUL-terminated modes (BUGS B12) | `src/head.blood`, `src/args.blood` |
+| `bcp -r` per-file `-i` / `-n` | the check is on the destination only today (BUGS B9) | `src/moveops.blood` |
 | grow the conformance harness to every tool | each new check is a bug that cannot come back | `tests/conformance.sh` |
 
 Exit criterion: no `OPEN` item left in [BUGS.md](BUGS.md) for the existing tools except those

@@ -115,9 +115,10 @@ executable files (`*`), but a fifo (`|`) or a socket (`=`) cannot be told from a
   does not distinguish `EXDEV` yet, so the fallback cannot be told apart from a permission error.
 - `bcp` preserves a regular file's permission bits (`CopyMode.Preserve`), but not modification
   times, and a directory made by `bcp -r` gets the default mode.
-- `bhead`/`btail` take one source per call: two operands are a usage error instead of GNU's
-  `==> name <==` headers, and a negative count (`-n -2`) is refused. `bcat` and `bwc` stream, and
-  `bhead`/`btail` now stream too — `bhead` stops at its limit, `btail` keeps only its tail.
+- `bhead`/`btail` have no `-q`, `-v` or `-z`; `bcp -r` replaces files inside a tree without asking
+  even with `-i`/`-n` (the check is on the destination operand only).
+- `bhead`/`btail` take several operands, signed counts and stream: `head` stops at its limit,
+  `tail` keeps only its tail (and `-n +N` stops early). `bcat` and `bwc` stream.
 
 `docs/BUGS.md` holds the same list with IDs, consequences and workarounds, `docs/SYSCALLS.md` the
 calls behind each entry, and `docs/ROADMAP.md` the order they would be closed in.
@@ -144,6 +145,20 @@ Seven more tools, same dispatch model, same `tool: reason 'path'` errors and 0/1
   input so several prompts see successive lines.
 - **`bls -d` and `-F`** — `-d` names the operand itself (`name_self`), `-F` appends `/`, `@` or
   `*` (`classify_mark`, `classify`) before any ` -> target` suffix.
+
+## Added in the phase-0 completion pass
+
+- **Several operands for `bhead`/`btail`** — GNU's `==> name <==` header per file, a blank line
+  between files, no header for a source that failed to open, `-` labelled `standard input`, and a
+  single operand printed bare. A missing file among several still exits 1 after the rest.
+- **Signed counts** — `-n -N` all but the last `N` lines (`-c -N` bytes) with a lag buffer in
+  `bhead`, `-n +N` from line `N` (`-c +N` bytes) skipping in `btail`; attached forms (`-n-N`,
+  `-c+N`) and `--lines=` / `--bytes=` take the same signs.
+- **`bmv -i` / `-n` and `bcp -i` / `-n`** — ask before replacing (`tool: overwrite 'path'? `),
+  or refuse with `tool: not replacing 'path'` and exit 1.
+- **`--` in every path-taking tool** — `operands` in `src/args.blood` drops the word and stops flag
+  parsing, so `bstat -- ./-odd`, `bcp -- -a b`, `btouch -- -f`, `bcat -- -x`, `bmv -- -a -b`,
+  `bdirname -- -x` and `benv -- -x` all treat a leading dash as a name.
 
 ## Added in the phase-0 pass
 

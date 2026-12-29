@@ -6,7 +6,9 @@ this repository or in Blood. `BLOCKED` means the standard library or the package
 offer the call; `OPEN` means it is our own work and a later pass can do it.
 
 The short version: no known crash, data loss or wrong-output bug. The gaps are missing features and
-the metadata `std.sys.Stat` does not carry.
+the metadata `std.sys.Stat` does not carry. Since the Phase 0 pass, `bhead`/`btail` stream, take
+several files and signed counts, `bmv`/`bcp` take `-i` and `-n`, and every path-taking tool honours
+`--`.
 
 ## BLOCKED by Blood 0.0.26
 
@@ -82,9 +84,12 @@ there.
 fails — needs a way to tell `EXDEV` from another failure, which `std.sys.IoError` currently does not
 distinguish.
 
-### B9 — `bmv` replaces an existing destination file silently
+### B9 — `bmv`/`bcp` `-n` and `-i` look at the destination only
 
-`bmv a b` over an existing file `b` replaces it, like `mv`. There is no `-i` and no `-n` yet.
+`bmv -n a b` and `bcp -n a b` refuse to replace an existing destination (`bmv: not replacing 'b'`,
+exit 1 — the move or copy did not happen), and `-i` asks first (`bmv: overwrite 'b'? ` on standard
+error, `y`/`Y` to go ahead). The check is on the destination named on the command line: for a
+recursive `bcp -r` into an existing tree, files inside the tree are replaced without asking.
 
 ### B10 — `bcp` does not preserve times or directory modes
 
@@ -98,20 +103,19 @@ See B7: `bcp link dest` exits 1 with `bcp: cannot copy 'link': symbolic links ar
 Inside a `-r` tree the same refusal happens, and the rest of the tree still copies (the command
 exits 1 at the end).
 
-### B12 — `bhead`/`btail` work on one source and have no negative counts
+### B12 — `bhead`/`btail` have no `-q`, `-v` or `-z`
 
-Lines and bytes both work (`-n N`, `-c N`, `-nN`, `-cN`, `--lines=N`, `--bytes=N`) and both
-tools stream (see DESIGN.md: a 30 MB file peaks at about 2 MB of memory). What is missing is the
-GNU shape for several operands: `bhead a.txt b.txt` is a usage error here (exit 2) where GNU prints
-each file under a `==> name <==` header. `-n -2` ("all but the last two lines") is also refused,
-because a count is parsed as a non-negative decimal number.
+Lines and bytes, plain and signed counts, and several operands all work: `-n N`, `-n -N`,
+`-n +N`, `-c N`, `-c -N`, `-c +N`, the attached and long forms (`-nN`, `-n-N`, `--lines=N`), and
+`==> name <==` headers for two or more files. What is missing is the `-q`/`-v` header control and
+`-z` (NUL-terminated lines).
 
 ### B13 — `btail` still reads its whole input
 
 "Streaming" for `btail` means the memory is bounded, not the read: it must see the end of the
 input to know what the tail is, so a pipe keeps flowing until the writer is done even though only
-the last `N` lines (or bytes) are kept. `bhead` stops at its limit, and does cut an endless source
-off.
+the last `N` lines (or bytes) are kept. (`btail -n +N` is the exception: it stops early once the
+skipped lines are behind it.) `bhead` stops at its limit, and does cut an endless source off.
 
 ### B14 — `bls -l` prints a narrower line than `ls -l`
 

@@ -84,7 +84,13 @@ tool: reason 'path'
 
 Errors from several operands are all printed; the tool keeps going through its operand list and
 returns 1 at the end (`brm a b c` reports each miss). A usage error — no operand, an unknown flag,
-an unparseable duration — prints the one-line usage and returns 2 instead.
+an unparseable duration — prints the one-line usage and returns 2 instead. A prompt is the same
+shape without the trailing newline: `bmv: overwrite 'notes.txt'? `, answered on standard input
+with `y`/`Y` for yes; anything else, including a closed input, is no.
+
+Every path-taking tool accepts `--`: the word ends the flags, so a name that starts with `-` can be
+passed as an operand (`bstat -- ./-odd.txt`, `bcp -- -a.txt b.txt`). `operands` in `src/args.blood`
+is the shared helper for the tools that take paths and no flags.
 
 | Code | Meaning |
 | --- | --- |
@@ -130,6 +136,13 @@ The tools never follow a symbolic link to do something to it or through it:
   the last `N` lines (`tail_start`) or the last `N` bytes, so memory is the size of the retained
   tail, not of the file.
 - `-c N` on both tools is a byte count instead of a line count (`-c N`, `-cN`, `--bytes=N`).
+- `bhead -n -N` (all but the last `N` lines, `-c -N` for bytes) keeps a lag buffer of the last `N`
+  lines and writes everything older: memory stays at the size of the withheld tail.
+- `btail -n +N` (from line `N`, `-c +N` from byte `N`, both one-based) streams: it drops the first
+  `N - 1` lines (or bytes) with `head_stop` and copies the rest untouched.
+- Several operands get GNU's `==> name <==` header, separated by a blank line, and only for the
+  sources that opened — a missing file prints its error and no header. One operand prints no
+  header at all, and `-` is labelled `standard input`.
 - `bls -l` stats each entry once, and only the fields `std.sys.Stat` carries.
 - Measured on a 30 MB, 4-million-line file: `bhead -n 1` peaks at about 2 MB of resident memory
   where the earlier read-it-all version peaked at about 62 MB, and `btail -n 1` stays at about
@@ -163,7 +176,7 @@ after the shell integration tests. Output that differs on purpose, and why:
 | `brmdir` on a file | `brmdir: cannot remove 'f': not a directory` | `rmdir: failed to remove 'f': Not a directory` | the shared error shape |
 | `bcp` of a symlink | refused | copies the target's bytes | the no-follow policy |
 | `bbasename a/b c/d` | two lines, one per path | `b`, the second operand read as a suffix | every `b*` path tool takes a list of paths and prints one line each |
-| `bhead`/`btail` with two files | usage error, exit 2 | prints each file under a `==> name <==` header | one source per call; headers are not implemented |
+| `bmv -n` on an existing destination | exit 1 with `bmv: not replacing '…'` | older coreutils exited 0 silently, newer ones exit 1 with a message | the move did not happen, so the exit code says so; the conformance run compares the outcome, not the status, because coreutils versions differ |
 
 Everything else — `bcat`, the numbers `bwc` counts, `bhead`/`btail` byte-for-byte, the short forms
 `bls`, `bls -a`, `bls -F`, `bls -d`, `becho`, `bdirname`, `bbasename`, and the success/failure status
@@ -171,14 +184,14 @@ of `bmkdir`, `brmdir`, `btouch`, `brm`, `bcp`, `bmv` — matches GNU coreutils w
 
 ## Testing strategy
 
-- **Blood unit tests** (`src/*_tests.blood`, 79 tests) run the `cmd_*` functions against
+- **Blood unit tests** (`src/*_tests.blood`, 86 tests) run the `cmd_*` functions against
   `MemFs`, `Stdio.Capture`, `Env.Fixed` and `Clock.Test`, asserting stdout, stderr and the exit
   code. Pure helpers (`dirname_of`, `basename_of`, `wc_feed`, `head_cut`, `tail_start`,
   `compare_at`, `color_enabled`) are tested directly.
-- **Shell integration tests** (`tests/integration.sh`, 227 assertions) run the compiled binary
+- **Shell integration tests** (`tests/integration.sh`, 257 assertions) run the compiled binary
   against a temporary directory to cover what only a real process shows: arguments, exit statuses,
   colours on a pipe, permission errors, symlinks, and the wall time of `bsleep`.
-- **Conformance tests** (`tests/conformance.sh`, 104 comparisons) run the same fixtures through GNU
+- **Conformance tests** (`tests/conformance.sh`, 118 comparisons) run the same fixtures through GNU
   coreutils as described above.
 
 ## Pure Blood and what would need FFI
