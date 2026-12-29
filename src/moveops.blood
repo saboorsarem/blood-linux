@@ -74,6 +74,13 @@ priv fn replace_allowed(tool: str, dest: str, no_clobber: bool, interactive: boo
 /// any step fails.
 priv fn copy_path(from: str, to: str, recursive: bool, no_clobber: bool, interactive: bool, verbose: bool) -> bool
     needs { std.sys.Fs, std.sys.Stdio } {
+    copy_path_at(from, to, recursive, no_clobber, interactive, verbose, false)
+}
+
+/// The body of `copy_path`; `in_tree` is true for the files inside a `-r` walk, where `-n` skips an
+/// existing file quietly the way `cp -n` does instead of reporting it.
+priv fn copy_path_at(from: str, to: str, recursive: bool, no_clobber: bool, interactive: bool, verbose: bool, in_tree: bool) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } {
     let st = lstat_opt(from)
     if st is .None {
         err("bcp: cannot copy '${from}': no such file or directory\n")
@@ -108,11 +115,23 @@ priv fn copy_path(from: str, to: str, recursive: bool, no_clobber: bool, interac
         let ok = true
         for i in 0..entries.len() {
             let child_from = join_path(from, entries[i].name.clone())
-            if !copy_path(child_from, join_path(target, entries[i].name.clone()), recursive, no_clobber, interactive, verbose) { ok = false }
+            if !copy_path_at(child_from, join_path(target, entries[i].name.clone()), recursive, no_clobber, interactive, verbose, true) { ok = false }
         }
         return ok
     }
-    if !replace_allowed("bcp", target, no_clobber, interactive) { return false }
+    if lstat_opt(target) is .Some {
+        if no_clobber {
+            if in_tree { return true }
+            err("bcp: not replacing '${target}'\n")
+            return false
+        }
+        if interactive {
+            err("bcp: overwrite '${target}'? ")
+            let answer = read_line_stdin() ?? ""
+            let yes = answer.len() > 0 && (answer.byte(0) == 'y' || answer.byte(0) == 'Y')
+            if !yes { return in_tree }
+        }
+    }
     try {
         let _ = std.sys.Fs.copy_file_with(from, target, std.sys.CopyOptions {})?
         if verbose { out("copied '${from}' -> '${target}'\n") }
