@@ -167,7 +167,9 @@ ref cp lines.txt into-ref
 ours bcp lines.txt into-ours
 same "bcp into a directory uses the source name" "$(ls into-ours)" "$(ls into-ref)"
 status_is "bcp refuses to copy a directory into itself" "$(status_of cp -r tree tree/inner)" "$(status_of "$BIN" bcp -r tree tree/inner)"
-same "bcp into itself creates nothing" "$([ -e tree/inner/tree ] && echo grew || echo same)" "same"
+cp -r tree selfcheck-tree
+status_of "$BIN" bcp -r selfcheck-tree selfcheck-tree/inner >/dev/null
+same "bcp into itself creates nothing" "$([ -e selfcheck-tree/inner/selfcheck-tree ] && echo grew || echo same)" "same"
 status_is "bcp missing source" "$(status_of cp no-such.txt x-ref.txt)" "$(status_of "$BIN" bcp no-such.txt x-ours.txt)"
 
 # --- bmv vs mv ---------------------------------------------------------------
