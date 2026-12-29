@@ -1,0 +1,102 @@
+namespace blinux
+
+/// Running totals for `bwc`, carried from one chunk to the next so a word split across two
+/// chunks still counts once.
+@derive(Copy)
+pub struct WcCount {
+    pub lines: u64 = 0u64
+    pub words: u64 = 0u64
+    pub bytes: u64 = 0u64
+    pub in_word: bool = false
+}
+
+/// `bwc [-l] [-w] [-c] [file...]` — count lines, words and bytes; standard input when no file is
+/// named or `-` is named. Lines, words and bytes are all counted when no flag is given.
+pub fn cmd_wc(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let a = parse_wc_args(args)
+    let paths: Vec<str> = []
+    if a.paths.len() == 0 { paths.push("-") } else { for p in a.paths { paths.push(p.clone()) } }
+    let total = WcCount {}
+    let done = 0u64
+    let failed = false
+    for i in 0..paths.len() {
+        let path = paths[i].clone()
+        let label = if path == "-" { "" } else { path.clone() }
+        match wc_source(path, label) {
+            .Some(count) => {
+                total.lines += count.lines
+                total.words += count.words
+                total.bytes += count.bytes
+                done += 1u64
+                out("${wc_line(count, a, label)}\n")
+            },
+            .None => { failed = true },
+        }
+    }
+    if paths.len() > 1 && done > 0u64 { out("${wc_line(total, a, "total")}\n") }
+    if failed { 1u8 } else { 0u8 }
+}
+
+/// Counts one source: standard input for `-`, a file otherwise. Prints the error and answers
+/// `None` when the source cannot be read.
+priv fn wc_source(path: str, label: str) -> Option<WcCount> needs { std.sys.Fs, std.sys.Stdio } {
+    if path == "-" {
+        let data = read_stdin_all() ?? {
+            err("bwc: cannot read '<stdin>'\n")
+            return .None
+        }
+        let c = WcCount {}
+        wc_feed(mut c, data.view_of())
+        return .Some(c)
+    }
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
+        err("bwc: cannot read '${path}'\n")
+        return .None
+    } }
+    let c = WcCount {}
+    let ok = true
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
+            err("bwc: cannot read '${label}'\n")
+            ok = false
+            break
+        } }
+        if n == 0u64 { break }
+        wc_feed(mut c, chunk.view_of())
+    }
+    std.sys.Fs.close_quiet(move fd)
+    if ok { .Some(c) } else { .None }
+}
+
+/// Adds one chunk of bytes to the running totals. A line is one `\n` byte; a word is a run of
+/// bytes that are not space, tab, newline, carriage return, vertical tab or form feed.
+pub fn wc_feed(mut c: WcCount, data: [u8]) {
+    for i in 0..data.len() {
+        let b = data[i]
+        c.bytes += 1u64
+        if b == 10u8 { c.lines += 1u64 }
+        if wc_space(b) {
+            c.in_word = false
+        } else if !c.in_word {
+            c.in_word = true
+            c.words += 1u64
+        }
+    }
+}
+
+/// Whether `b` separates words: space, tab, newline, carriage return, vertical tab, form feed.
+pub fn wc_space(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 || b == 11u8 || b == 12u8
+}
+
+/// One `bwc` output line: the selected counts padded to seven columns, then the label when there
+/// is one.
+pub fn wc_line(c: WcCount, a: WcArgs, label: str) -> str {
+    let parts: Vec<str> = Vec.new<str>()
+    if a.lines { parts.push(pad_left("${c.lines}", 7u64)) }
+    if a.words { parts.push(pad_left("${c.words}", 7u64)) }
+    if a.bytes { parts.push(pad_left("${c.bytes}", 7u64)) }
+    let counts = join_words(parts)
+    if label.len() == 0 { counts } else { "${counts} ${label}" }
+}

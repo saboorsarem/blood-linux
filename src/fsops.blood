@@ -1,0 +1,148 @@
+namespace blinux
+
+/// `bmkdir [-p] <directory>...` — create directories. `-p` creates missing parents and accepts
+/// a directory that already exists; without it an existing path is an error.
+pub fn cmd_mkdir(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let a = parse_mkdir_args(args)
+    if a.paths.len() == 0 {
+        err("usage: blood-linux bmkdir [-p] <directory>...\n")
+        return 2u8
+    }
+    let failed = false
+    for i in 0..a.paths.len() {
+        let path = a.paths[i].clone()
+        if a.parents {
+            std.sys.Fs.make_dir_all(path) catch { std.sys.IoError { .. } => {
+                err("bmkdir: cannot create directory '${path}'\n")
+                failed = true
+            } }
+        } else {
+            std.sys.Fs.create_dir_mode(path, 0o755u32) catch { std.sys.IoError { .. } => {
+                err("bmkdir: cannot create directory '${path}'\n")
+                failed = true
+            } }
+        }
+    }
+    if failed { 1u8 } else { 0u8 }
+}
+
+/// `brmdir <directory>...` — remove empty directories. A path that is not a directory, or a
+/// directory that is not empty, is an error.
+pub fn cmd_rmdir(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() == 0 {
+        err("usage: blood-linux brmdir <directory>...\n")
+        return 2u8
+    }
+    let failed = false
+    for i in 0..args.len() {
+        let path = args[i].clone()
+        match lstat_opt(path) {
+            .None => {
+                err("brmdir: cannot remove '${path}'\n")
+                failed = true
+            },
+            .Some(st) => {
+                if !(st.kind is .Dir) {
+                    err("brmdir: not a directory '${path}'\n")
+                    failed = true
+                    continue
+                }
+                std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => {
+                    err("brmdir: cannot remove '${path}'\n")
+                    failed = true
+                } }
+            },
+        }
+    }
+    if failed { 1u8 } else { 0u8 }
+}
+
+/// `btouch <file>...` — create an empty file when the path does not exist, or set its access and
+/// modification times to now when it does.
+pub fn cmd_touch(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() == 0 {
+        err("usage: blood-linux btouch <file>...\n")
+        return 2u8
+    }
+    let failed = false
+    for i in 0..args.len() {
+        if !touch_one(args[i].clone()) { failed = true }
+    }
+    if failed { 1u8 } else { 0u8 }
+}
+
+/// Creates or updates one path; prints the error and answers `false` when it cannot.
+pub fn touch_one(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    match lstat_opt(path) {
+        .Some(_) => {
+            std.sys.Fs.set_times(path, .Now, .Now) catch { std.sys.IoError { .. } => {
+                err("btouch: cannot touch '${path}'\n")
+                return false
+            } }
+            true
+        },
+        .None => {
+            let fd = std.sys.Fs.open(path, std.sys.OpenHow.ReadWriteCreate) catch { std.sys.IoError { .. } => {
+                err("btouch: cannot touch '${path}'\n")
+                return false
+            } }
+            std.sys.Fs.close_quiet(move fd)
+            true
+        },
+    }
+}
+
+/// `brm [-f] [-i] [-r] <path>...` — remove files. `-f` ignores missing paths, `-i` asks before
+/// each removal, `-r` removes directory trees.
+pub fn cmd_rm(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let a = parse_rm_args(args)
+    if a.paths.len() == 0 {
+        if a.force { return 0u8 }
+        err("usage: blood-linux brm [-fir] <path>...\n")
+        return 2u8
+    }
+    let failed = false
+    for i in 0..a.paths.len() {
+        if !rm_one(a.paths[i].clone(), a.force, a.interactive, a.recursive) { failed = true }
+    }
+    if failed { 1u8 } else { 0u8 }
+}
+
+/// Removes one path under the given flags; prints the error and answers `false` when it cannot.
+priv fn rm_one(path: str, force: bool, interactive: bool, recursive: bool) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } {
+    let st = lstat_opt(path)
+    if st is .None {
+        if force { return true }
+        err("brm: cannot remove '${path}': no such file or directory\n")
+        return false
+    }
+    if interactive {
+        err("brm: remove '${path}'? ")
+        let answer = read_line_stdin() ?? ""
+        if answer.len() == 0 { return true }
+        let ch = answer.byte(0)
+        if ch != 'y' && ch != 'Y' { return true }
+    }
+    match st {
+        .Some(s) => {
+            if s.kind is .Dir && !recursive {
+                err("brm: cannot remove '${path}': is a directory\n")
+                return false
+            }
+        },
+        .None => {},
+    }
+    if recursive {
+        std.sys.Fs.remove_tree(path) catch { std.sys.IoError { .. } => {
+            err("brm: cannot remove '${path}'\n")
+            return false
+        } }
+        return true
+    }
+    std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => {
+        err("brm: cannot remove '${path}'\n")
+        return false
+    } }
+    true
+}

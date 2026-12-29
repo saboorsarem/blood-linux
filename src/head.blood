@@ -1,0 +1,92 @@
+namespace blinux
+
+/// `bhead [-n N] [file]` — print the first `N` lines (default 10) of a file, or of standard input
+/// when no file is named or `-` is named.
+pub fn cmd_head(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let a = parse_lines_args(args)
+    if a.usage_error {
+        err("usage: blood-linux bhead [-n N] [file]\n")
+        return 2u8
+    }
+    let data = read_source("bhead", a.path) ?? return 1u8
+    let cut = head_cut(data.view_of(), a.count)
+    write_bytes(data.view_of()[0..cut])
+    0u8
+}
+
+/// `btail [-n N] [file]` — print the last `N` lines (default 10) of a file, or of standard input
+/// when no file is named or `-` is named.
+pub fn cmd_tail(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let a = parse_lines_args(args)
+    if a.usage_error {
+        err("usage: blood-linux btail [-n N] [file]\n")
+        return 2u8
+    }
+    let data = read_source("btail", a.path) ?? return 1u8
+    let start = tail_start(data.view_of(), a.count)
+    write_bytes(data.view_of()[start..data.len()])
+    0u8
+}
+
+/// Reads the whole named file, or standard input when the path is `None` or `-`. Prints
+/// `<tool>: cannot read '<name>'` and answers `None` when that fails.
+pub fn read_source(tool: str, path: Option<str>) -> Option<std.bytes.Bytes>
+    needs { std.sys.Fs, std.sys.Stdio } {
+    match path {
+        .None => stdin_bytes(tool),
+        .Some(name) => {
+            if name == "-" { return stdin_bytes(tool) }
+            let raw = std.sys.Fs.read(name) catch { std.sys.IoError { .. } => {
+                err("${tool}: cannot read '${name}'\n")
+                return .None
+            } }
+            let buf = std.bytes.Bytes.new()
+            buf.push_bytes(raw.view_of())
+            .Some(buf)
+        },
+    }
+}
+
+/// All of standard input, with the read error already printed when it fails.
+priv fn stdin_bytes(tool: str) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
+    match read_stdin_all() {
+        .Some(buf) => .Some(buf),
+        .None => {
+            err("blood-linux: cannot read '<stdin>'\n")
+            .None
+        },
+    }
+}
+
+/// The length in bytes of the first `count` lines of `data`: the offset just past the `count`th
+/// newline, or the whole length when there are fewer lines.
+pub fn head_cut(data: [u8], count: u64) -> u64 {
+    if count == 0u64 { return 0u64 }
+    let seen: u64 = 0
+    for i in 0..data.len() {
+        if data[i] == 10u8 {
+            seen += 1u64
+            if seen == count { return i + 1u64 }
+        }
+    }
+    data.len()
+}
+
+/// The offset where the last `count` lines of `data` begin. A trailing newline does not count as
+/// an extra empty line, so `tail -n 1` of `"a\nb\n"` is `"b\n"`.
+pub fn tail_start(data: [u8], count: u64) -> u64 {
+    if count == 0u64 { return data.len() }
+    let end: u64 = data.len()
+    let mut_end = end
+    if mut_end > 0 && data[mut_end - 1] == 10u8 { mut_end -= 1 }
+    let seen: u64 = 0
+    let pos = mut_end
+    while pos > 0 {
+        pos -= 1
+        if data[pos] == 10u8 {
+            seen += 1u64
+            if seen == count { return pos + 1u64 }
+        }
+    }
+    0u64
+}

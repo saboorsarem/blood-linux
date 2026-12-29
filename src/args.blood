@@ -11,6 +11,10 @@ pub struct LsArgs {
     pub human: bool = false
     pub recursive: bool = false
     pub inode: bool = false
+    /// `-d`: name a directory itself instead of listing its contents.
+    pub directory: bool = false
+    /// `-F`: append `/`, `@` or `*` to the names of directories, symlinks and executables.
+    pub classify: bool = false
     pub sort: SortKey = .Name,
     pub reverse: bool = false,
     /// The requested colour policy; `paint` is whether it applies to standard output.
@@ -36,6 +40,8 @@ pub fn parse_ls_args(args: [str]) -> LsArgs {
             else if name == "human-readable" || name == "human" { r.human = true }
             else if name == "recursive" { r.recursive = true }
             else if name == "inode" { r.inode = true }
+            else if name == "directory" { r.directory = true }
+            else if name == "classify" { r.classify = true }
             else if name == "reverse" { r.reverse = true }
             else if name == "sort" { r.sort = .Name }
             else if name.starts_with("sort=") { r.sort = parse_sort_key(name[5..name.len()].clone()) }
@@ -50,6 +56,8 @@ pub fn parse_ls_args(args: [str]) -> LsArgs {
                 else if ch == 'a' { r.all = true }
                 else if ch == 'h' { r.human = true }
                 else if ch == 'i' { r.inode = true }
+                else if ch == 'd' { r.directory = true }
+                else if ch == 'F' { r.classify = true }
                 else if ch == 'R' { r.recursive = true }
                 else if ch == 't' { r.sort = .Time }
                 else if ch == 'S' { r.sort = .Size }
@@ -219,4 +227,163 @@ pub fn sort_names(names: Vec<str>) -> Vec<str> {
         i += 1
     }
     out
+}
+
+/// Parsed flags for the `bwc` tool.
+pub struct WcArgs {
+    pub lines: bool = false
+    pub words: bool = false
+    pub bytes: bool = false,
+    pub any: bool = false,
+    pub paths: Vec<str> = []
+}
+
+/// Parses `bwc` arguments: `-l` lines, `-w` words, `-c` bytes — any subset, all three when none
+/// is given — `--` to end flags, and paths where `-` stands for standard input.
+pub fn parse_wc_args(args: [str]) -> WcArgs {
+    let r = WcArgs {}
+    let end_flags = false
+    for a in args {
+        if !end_flags && a == "--" { end_flags = true; continue }
+        if !end_flags && a == "-" { r.paths.push("-"); continue }
+        if !end_flags && a.starts_with("-") && a.len() > 1 {
+            for i in 1..a.len() {
+                let ch = a.byte(i)
+                if ch == 'l' { r.lines = true; r.any = true }
+                else if ch == 'w' { r.words = true; r.any = true }
+                else if ch == 'c' { r.bytes = true; r.any = true }
+            }
+            continue
+        }
+        r.paths.push(a.clone())
+    }
+    if !r.any { r.lines = true; r.words = true; r.bytes = true }
+    r
+}
+
+/// Parsed arguments for `bhead` and `btail`: how many lines and which path.
+pub struct LinesArgs {
+    pub count: u64 = 10u64
+    pub path: Option<str> = .None
+    pub usage_error: bool = false
+}
+
+/// Parses `bhead` / `btail` arguments: `-n N`, `-nN` or `--lines=N` (default 10), one optional
+/// path where `-` is standard input, and `--` to end flags. Anything else is a usage error.
+pub fn parse_lines_args(args: [str]) -> LinesArgs {
+    let r = LinesArgs {}
+    let i: u64 = 0
+    let end_flags = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if !end_flags && a == "--" { end_flags = true; i += 1; continue }
+        if !end_flags && (a == "-n" || a == "--lines") {
+            if i + 1 >= args.len() { r.usage_error = true; return r }
+            let n = parse_count(args[i + 1].clone()) ?? { r.usage_error = true; return r }
+            r.count = n
+            i += 2
+            continue
+        }
+        if !end_flags && a.starts_with("-n") && a.len() > 2 {
+            let n = parse_count(a[2..a.len()].clone()) ?? { r.usage_error = true; return r }
+            r.count = n
+            i += 1
+            continue
+        }
+        if !end_flags && a.starts_with("--lines=") {
+            let n = parse_count(a[8..a.len()].clone()) ?? { r.usage_error = true; return r }
+            r.count = n
+            i += 1
+            continue
+        }
+        if !end_flags && a.starts_with("-") && a.len() > 1 && a != "-" {
+            r.usage_error = true
+            return r
+        }
+        if r.path is .Some { r.usage_error = true; return r }
+        r.path = .Some(a)
+        i += 1
+    }
+    r
+}
+
+/// Parses a non-negative decimal count up to 1 000 000 000; `None` for anything else.
+pub fn parse_count(text: str) -> Option<u64> {
+    let t = text.trim()
+    if t.is_empty() { return .None }
+    let value: u64 = 0
+    for i in 0..t.len() {
+        let ch = t.byte(i)
+        if ch < '0' || ch > '9' { return .None }
+        value = value * 10u64 + (ch - '0').to_u64()
+        if value > 1000000000u64 { return .None }
+    }
+    .Some(value)
+}
+
+/// Parsed flags for `bmkdir`.
+pub struct MkdirArgs {
+    /// `-p`: create missing parents and do not fail when the directory already exists.
+    pub parents: bool = false
+    pub paths: Vec<str> = []
+}
+
+/// Parses `bmkdir` arguments: `-p` / `--parents`, `--` to end flags, and the directories to make.
+pub fn parse_mkdir_args(args: [str]) -> MkdirArgs {
+    let r = MkdirArgs {}
+    let end_flags = false
+    for a in args {
+        if !end_flags && a == "--" { end_flags = true; continue }
+        if !end_flags && (a == "-p" || a == "--parents") { r.parents = true; continue }
+        if !end_flags && a.starts_with("-") && a.len() > 1 && !a.starts_with("--") {
+            let mut_parents: bool = false
+            for i in 1..a.len() {
+                if a.byte(i) == 'p' { mut_parents = true }
+            }
+            if mut_parents { r.parents = true }
+            continue
+        }
+        if !end_flags && a.starts_with("--") { continue }
+        r.paths.push(a.clone())
+    }
+    r
+}
+
+/// Parsed flags for `brm`.
+pub struct RmArgs {
+    /// `-f`: ignore missing paths, never prompt, always succeed.
+    pub force: bool = false
+    /// `-i`: ask before each removal on standard error, reading the answer from standard input.
+    pub interactive: bool = false
+    /// `-r`: remove directory trees.
+    pub recursive: bool = false
+    pub paths: Vec<str> = []
+}
+
+/// Parses `brm` arguments: `-f`/`--force`, `-i`/`--interactive`, `-r`/`--recursive` (also combined,
+/// such as `-rf`), `--` to end flags, and the paths to remove.
+pub fn parse_rm_args(args: [str]) -> RmArgs {
+    let r = RmArgs {}
+    let end_flags = false
+    for a in args {
+        if !end_flags && a == "--" { end_flags = true; continue }
+        if !end_flags && a.starts_with("--") {
+            let name = a[2..a.len()].clone()
+            if name == "force" { r.force = true }
+            else if name == "interactive" { r.interactive = true }
+            else if name == "recursive" { r.recursive = true }
+            continue
+        }
+        if !end_flags && a.starts_with("-") && a.len() > 1 {
+            for i in 1..a.len() {
+                let ch = a.byte(i)
+                if ch == 'f' { r.force = true }
+                else if ch == 'i' { r.interactive = true }
+                else if ch == 'r' { r.recursive = true }
+            }
+            continue
+        }
+        r.paths.push(a.clone())
+    }
+    r
 }

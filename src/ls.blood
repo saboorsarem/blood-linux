@@ -23,9 +23,29 @@ pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio 
     let failed = false
     for i in 0..paths.len() {
         if i > 0 { out("\n") }
-        if !visit_path(paths[i].clone(), a, paths.len() > 1) { failed = true }
+        if a.directory {
+            if !name_self(paths[i].clone(), a) { failed = true }
+        } else if !visit_path(paths[i].clone(), a, paths.len() > 1) {
+            failed = true
+        }
     }
     if failed { 1u8 } else { 0u8 }
+}
+
+/// `-d`: names the operand itself instead of listing a directory's contents.
+priv fn name_self(path: str, opts: LsArgs) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    match lstat_opt(path) {
+        .Some(st) => {
+            let base = if opts.long { with_link_target(path, st, path) } else { path.clone() }
+            let label = classify(base, st, opts)
+            out("${format_line(label, st, opts)}\n")
+            true
+        },
+        .None => {
+            err("bls: cannot access '${path}'\n")
+            false
+        },
+    }
 }
 
 /// Lists one path: a file (or symlink) is named directly, a directory is listed and, with `-R`,
@@ -40,7 +60,8 @@ priv fn visit_path(path: str, opts: LsArgs, header: bool) -> bool
         if header { out("${path}:\n") }
         return list_dir(path, opts)
     }
-    let label = if opts.long { with_link_target(path, st, path) } else { path.clone() }
+    let base = if opts.long { with_link_target(path, st, path) } else { path.clone() }
+    let label = classify(base, st, opts)
     out("${format_line(label, st, opts)}\n")
     true
 }
@@ -80,7 +101,8 @@ priv fn list_dir(path: str, opts: LsArgs) -> bool needs { std.sys.Fs, std.sys.St
     let subdirs: Vec<str> = []
     for e in ordered {
         let full = join_path(path, e.name)
-        let label = if opts.long { with_link_target(e.name, e.stat, full) } else { e.name.clone() }
+        let base = if opts.long { with_link_target(e.name, e.stat, full) } else { e.name.clone() }
+        let label = classify(base, e.stat, opts)
         out("${format_line(label, e.stat, opts)}\n")
         if opts.recursive && e.stat.kind is .Dir && e.name != "." && e.name != ".." {
             subdirs.push(full.clone())
@@ -215,4 +237,40 @@ pub fn ansi_code(st: std.sys.Stat) -> str {
     if st.kind is .Symlink { return "\u{1b}[36m" }
     if st.kind is .File && (st.mode & 0o111u16) != 0u16 { return "\u{1b}[32m" }
     ""
+}
+
+/// The `-F` mark for an entry: `/` for a directory, `@` for a symlink, `*` for an executable
+/// file, and nothing for anything else. A fifo or socket mark needs a finer `std.sys.FileKind`
+/// than `Other` (see `GAP_ANALYSIS.md`).
+pub fn classify_mark(st: std.sys.Stat) -> str {
+    if st.kind is .Dir { return "/" }
+    if st.kind is .Symlink { return "@" }
+    if st.kind is .File && (st.mode & 0o111u16) != 0u16 { return "*" }
+    ""
+}
+
+/// Appends the `-F` mark to a label when classification is on, before any ` -> target` suffix.
+pub fn classify(label: str, st: std.sys.Stat, opts: LsArgs) -> str {
+    if !opts.classify { return label.clone() }
+    let mark = classify_mark(st)
+    if mark.len() == 0 { return label.clone() }
+    let at = find_sub(label, " -> ")
+    if at < label.len() {
+        return "${label[0..at]}${mark}${label[at..label.len()]}"
+    }
+    "${label}${mark}"
+}
+
+/// The byte offset of `needle` in `text`, or `text.len()` when it does not occur.
+pub fn find_sub(text: str, needle: str) -> u64 {
+    if needle.len() == 0 { return 0u64 }
+    if needle.len() > text.len() { return text.len() }
+    let limit = text.len() - needle.len() + 1u64
+    for i in 0..limit {
+        let same = for j in 0..needle.len() {
+            if text.byte(i + j) != needle.byte(j) { break false }
+        } else { true }
+        if same { return i }
+    }
+    text.len()
 }

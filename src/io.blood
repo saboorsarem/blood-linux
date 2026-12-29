@@ -10,3 +10,48 @@ pub fn err(text: str) needs { std.sys.Stdio } {
     let b = std.bytes.of_str(text)
     std.sys.Stdio.write_err_bytes(b) ?? ()
 }
+
+/// Reads all of standard input into one buffer; `None` when a read failed.
+pub fn read_stdin_all() -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
+    let buf = std.bytes.Bytes.new()
+    loop {
+        let n = std.sys.Stdio.read_in(mut buf) catch { std.sys.IoError { .. } => return .None }
+        if n == 0u64 { return .Some(buf) }
+    }
+    .None
+}
+
+/// Reads one line from standard input, stopping at a newline or the end of input. The newline and
+/// a carriage return before it are not part of the answer; `None` when a read failed.
+pub fn read_line_stdin() -> Option<str> needs { std.sys.Stdio } {
+    let buf = std.bytes.Bytes.new()
+    loop {
+        let n = std.sys.Stdio.read_in(mut buf) catch { std.sys.IoError { .. } => return .None }
+        if n == 0u64 { break }
+        let view = buf.view_of()
+        let found = for i in 0..view.len() {
+            if view[i] == '\n' { break true }
+        } else { false }
+        if found { break }
+    }
+    let text = std.text.from_utf8_lossy(buf.view_of())
+    let end: u64 = text.len()
+    for i in 0..text.len() {
+        if text.byte(i) == '\n' { end = i; break }
+    }
+    let line = text[0..end].clone()
+    if line.ends_with("\r") { return .Some(trim_last(line)) }
+    .Some(line)
+}
+
+/// `text` without its final byte.
+pub fn trim_last(text: str) -> str {
+    if text.len() == 0 { return text.clone() }
+    text[0..text.len() - 1].clone()
+}
+
+/// Writes `bytes` to standard output; a reader that closed the stream stops the write quietly.
+pub fn write_bytes(bytes: [u8]) needs { std.sys.Stdio } {
+    let ok = std.sys.Stdio.write_out_or_broken_pipe(bytes) catch { std.sys.IoError { .. } => false }
+    if !ok { return }
+}
