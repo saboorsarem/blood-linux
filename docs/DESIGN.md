@@ -132,7 +132,7 @@ after the shell integration tests. Output that differs on purpose, and why:
 | Where | `blood-linux` | coreutils | Why |
 | --- | --- | --- | --- |
 | usage errors | exit `2` | exit `1` | exit 2 is reserved for a usage mistake so scripts can tell it from a failed operand |
-| `bls -l` | mode string, size, ISO-8601 mtime, name | mode, links, owner, group, size, date, name | `std.sys.Stat` carries no `uid`/`gid`/`nlink` display data for `-l` columns other than `nlink`; ownership is BLOCKED |
+| `bls -l` | mode string, size, ISO-8601 mtime, name | mode, links, owner, group, size, date, name | `std.sys.Stat` carries no `uid`/`gid`, so those columns cannot exist (BLOCKED) |
 | `bls -l` time | RFC 3339 with fraction | `Mon DD HH:MM` | one format instead of `--time-style` variants |
 | `bls` sort | always byte order | locale order | identical output on every machine |
 | `bwc` padding | fixed eight-column numbers | width depends on the file size | only the numbers are compared |
@@ -142,6 +142,7 @@ after the shell integration tests. Output that differs on purpose, and why:
 | `buname -m` | build target CPU | `uname(2)` machine | no `uname(2)` call without FFI (BLOCKED) |
 | `brmdir` on a file | `brmdir: cannot remove 'f': not a directory` | `rmdir: failed to remove 'f': Not a directory` | the shared error shape |
 | `bcp` of a symlink | refused | copies the target's bytes | the no-follow policy |
+| `bbasename a/b c/d` | two lines, one per path | `b`, the second operand read as a suffix | every `b*` path tool takes a list of paths and prints one line each |
 
 Everything else — `bcat`, the numbers `bwc` counts, `bhead`/`btail` byte-for-byte, the short forms
 `bls`, `bls -a`, `bls -F`, `bls -d`, `becho`, `bdirname`, `bbasename`, and the success/failure status
