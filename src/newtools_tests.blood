@@ -50,15 +50,11 @@ test "wc_feed splits words across chunks and counts bytes" {
 
 test "bhead and btail slice by lines" {
     let data: [u8] = b"one\ntwo\nthree\nfour\n"
-    assert head_cut(data, 2u64) == 8u64
-    assert head_cut(data, 0u64) == 0u64
-    assert head_cut(data, 99u64) == 19u64
     assert tail_start(data, 1u64) == 14u64
     assert tail_start(data, 2u64) == 8u64
     assert tail_start(data, 0u64) == 19u64
     assert tail_start(data, 99u64) == 0u64
     let no_newline: [u8] = b"a\nb"
-    assert head_cut(no_newline, 1u64) == 2u64
     assert tail_start(no_newline, 1u64) == 2u64
 }
 
@@ -212,4 +208,96 @@ test "classify_mark names directories, links and executables" {
     assert classify("name", dir, off) == "name"
     assert find_sub("name -> target", " -> ") == 4u64
     assert find_sub("name", " -> ") == 4u64
+}
+
+test "head_span and trim_tail bound each chunk" {
+    let data: [u8] = b"one\ntwo\nthree\n"
+    let cut = head_span(data, 2u64, false)
+    assert cut.take == 8u64
+    assert cut.consumed == 2u64
+    assert cut.short
+    let all = head_span(data, 9u64, false)
+    assert all.take == 14u64
+    assert all.consumed == 3u64
+    assert !all.short
+    let none = head_span(data, 0u64, false)
+    assert none.take == 0u64
+    assert !none.short
+    let three = head_span(data, 3u64, true)
+    assert three.take == 3u64
+    assert three.short
+    let every = head_span(data, 99u64, true)
+    assert every.take == 14u64
+    assert !every.short
+    assert count_newlines(data) == 3u64
+    assert head_stop(data, 1u64) == .Some(4u64)
+    assert head_stop(data, 9u64) == .None
+    let buf = std.bytes.Bytes.new()
+    buf.push_bytes(b"one\ntwo\nthree\n")
+    let kept = trim_tail(move buf, 2u64, false)
+    assert std.text.from_utf8_lossy(kept.view_of()) == "two\nthree\n"
+    let buf2 = std.bytes.Bytes.new()
+    buf2.push_bytes(b"abcdef")
+    let bytes_kept = trim_tail(move buf2, 2u64, true)
+    assert std.text.from_utf8_lossy(bytes_kept.view_of()) == "ef"
+    let buf3 = std.bytes.Bytes.new()
+    buf3.push_bytes(b"abc")
+    assert trim_tail(move buf3, 0u64, false).len() == 0u64
+}
+
+test "bhead and btail slice by bytes with -c" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/b.txt", "abcdef\n")?
+        assert cmd_head(["-c", "3", "/b.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "abc"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["-c3", "/b.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "ef\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_head(["--bytes=99", "/b.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "abcdef\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_tail(["--bytes=0", "/b.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("xyz")
+        assert cmd_head(["-c", "2"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "xy"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("xyz")
+        assert cmd_tail(["-c", "1"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "z"
+    }
+}
+
+test "bhead and btail return nothing for a zero count but still open the file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/zero.txt", "a\nb\n")?
+        assert cmd_head(["-n", "0", "/zero.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert cmd_tail(["-n", "0", "/zero.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert cmd_head(["-n", "0", "/nowhere"]) == 1u8
+    }
+}
+
+test "tool_from_program maps a program name to a tool" {
+    assert tool_from_program("/usr/local/bin/bls") == "bls"
+    assert tool_from_program("bls") == "bls"
+    assert tool_from_program("/tmp/blood-linux") == ""
+    assert tool_from_program("") == ""
+    assert tool_from_program("bls2") == ""
+}
+
+test "run_program dispatches on the program name" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Fs.Empty } {
+        assert run_program("/tmp/btrue", []) == 0u8
+        assert run_program("bfalse", []) == 1u8
+        assert run_program("/tmp/bls", ["--help"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.starts_with("usage: blood-linux bls")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run_program("/tmp/blood-linux", ["btrue"]) == 0u8
+        assert run_program("/tmp/blood-linux", ["--version"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "blood-linux 0.1.0\n"
+    }
 }

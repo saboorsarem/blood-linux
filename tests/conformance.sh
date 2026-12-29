@@ -92,6 +92,20 @@ same "btail empty file" "$(ours btail empty.txt)" "$(ref tail empty.txt)"
 same "bhead standard input" "$(ours bhead -n 2 < lines.txt)" "$(ref head -n 2 < lines.txt)"
 same "btail standard input" "$(ours btail -n 2 < lines.txt)" "$(ref tail -n 2 < lines.txt)"
 
+# --- bhead / btail byte mode and a large input ---------------------------------
+seq 1 200000 > big.txt
+same "bhead -n 3 of a 200000-line file" "$(ours bhead -n 3 big.txt)" "$(ref head -n 3 big.txt)"
+same "btail -n 3 of a 200000-line file" "$(ours btail -n 3 big.txt)" "$(ref tail -n 3 big.txt)"
+same "bhead -n 199999 of a large file" "$(ours bhead -n 199999 big.txt | cksum)" "$(ref head -n 199999 big.txt | cksum)"
+same "btail -n 50000 of a large file" "$(ours btail -n 50000 big.txt | cksum)" "$(ref tail -n 50000 big.txt | cksum)"
+same "bhead -c 10" "$(ours bhead -c 10 words.txt)" "$(ref head -c 10 words.txt)"
+same "btail -c 10" "$(ours btail -c 10 words.txt)" "$(ref tail -c 10 words.txt)"
+same "bhead -c 0" "$(ours bhead -c 0 words.txt | wc -c)" "$(ref head -c 0 words.txt | wc -c)"
+same "btail -c 0" "$(ours btail -c 0 words.txt | wc -c)" "$(ref tail -c 0 words.txt | wc -c)"
+same "bhead -c past the end" "$(ours bhead -c 999 lines.txt)" "$(ref head -c 999 lines.txt)"
+same "bhead -c from standard input" "$(ours bhead -c 5 < words.txt)" "$(ref head -c 5 < words.txt)"
+same "btail -c from standard input" "$(ours btail -c 5 < words.txt)" "$(ref tail -c 5 < words.txt)"
+
 # --- bls vs ls (short forms compare byte for byte) ---------------------------
 same "bls plain" "$(ours bls listing | sort)" "$(ref ls listing | sort)"
 same "bls current directory" "$(ours bls | sort)" "$(ref ls | sort)"

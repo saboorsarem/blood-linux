@@ -1,11 +1,28 @@
 namespace blinux
 
-/// Entry point: `blood-linux <tool> [args...]`.
+/// Entry point: `blood-linux <tool> [args...]`, or a link named after a tool invoked as
+/// `bls [args...]` (see `run_program`).
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
-        run(args)
+        run_program(program_name(), args)
     }
+}
+
+/// The name this process was started as (`argv[0]`), or the empty string when the environment
+/// layer offers no argument table (the test layers do not).
+pub fn program_name() -> str needs { std.sys.Env } {
+    match std.os.argv0_bytes() {
+        .Some(raw) => std.bytes.Bytes.into_str_lossy(move raw),
+        .None => "",
+    }
+}
+
+/// The tool a program name selects: `bls` for `/tmp/bls` or `bls`, the empty string for anything
+/// else, so a symlink named after a tool runs that tool with its own arguments.
+pub fn tool_from_program(program: str) -> str {
+    let name = basename_of(program)
+    if is_tool(name) { name } else { "" }
 }
 
 /// Version reported by `--version`.
@@ -17,6 +34,15 @@ pub const TOOLS: [str; 20] = [
     "bmkdir", "brmdir", "btouch", "brm", "bcp", "bmv", "bdirname", "bbasename",
     "bsleep", "btrue", "bfalse",
 ]
+
+/// Runs the command line the process was started with: when `program` names a tool, every word of
+/// `args` belongs to that tool; otherwise `args[0]` is the tool, as `blood-linux <tool>` reads.
+pub fn run_program(program: str, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    let tool = tool_from_program(program)
+    if tool.len() > 0 { return dispatch(tool, args) }
+    run(args)
+}
 
 /// Dispatches the arguments after the program name: `args[0]` is the tool.
 pub fn run(args: Vec<str>) -> u8
@@ -83,8 +109,8 @@ pub fn tool_usage(tool: str) -> str {
     if tool == "becho" { return "usage: blood-linux becho [-n] [text...]\n" }
     if tool == "bstat" { return "usage: blood-linux bstat <file...>\n" }
     if tool == "bwc" { return "usage: blood-linux bwc [-l] [-w] [-c] [file...]\n" }
-    if tool == "bhead" { return "usage: blood-linux bhead [-n N] [file]\n" }
-    if tool == "btail" { return "usage: blood-linux btail [-n N] [file]\n" }
+    if tool == "bhead" { return "usage: blood-linux bhead [-n N] [-c N] [file]\n" }
+    if tool == "btail" { return "usage: blood-linux btail [-n N] [-c N] [file]\n" }
     if tool == "bmkdir" { return "usage: blood-linux bmkdir [-p] <directory>...\n" }
     if tool == "brmdir" { return "usage: blood-linux brmdir <directory>...\n" }
     if tool == "btouch" { return "usage: blood-linux btouch <file>...\n" }
@@ -130,9 +156,11 @@ pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
     }
     if tool == "bhead" {
         out("  -n N  print the first N lines (default 10); -nN also works\n")
+        out("  -c N  print the first N bytes; the source streams, the copy stops at the limit\n")
     }
     if tool == "btail" {
         out("  -n N  print the last N lines (default 10); -nN also works\n")
+        out("  -c N  print the last N bytes; only the tail is held in memory\n")
     }
     if tool == "bmkdir" {
         out("  -p  create missing parents and accept an existing directory\n")
@@ -181,8 +209,8 @@ pub fn print_help() needs { std.sys.Stdio } {
     out("  becho [-n] [text...]             print text\n")
     out("  bstat <file...>                  file details\n")
     out("  bwc [-lwc] [file...]             count lines, words and bytes\n")
-    out("  bhead [-n N] [file]              first lines\n")
-    out("  btail [-n N] [file]              last lines\n")
+    out("  bhead [-n N] [-c N] [file]       first lines or bytes\n")
+    out("  btail [-n N] [-c N] [file]       last lines or bytes\n")
     out("  bmkdir [-p] <dir>...             create directories\n")
     out("  brmdir <dir>...                  remove empty directories\n")
     out("  btouch <file>...                 create a file or bump its times\n")

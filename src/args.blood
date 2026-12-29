@@ -264,12 +264,14 @@ pub fn parse_wc_args(args: [str]) -> WcArgs {
 /// Parsed arguments for `bhead` and `btail`: how many lines and which path.
 pub struct LinesArgs {
     pub count: u64 = 10u64
+    pub bytes: bool = false
     pub path: Option<str> = .None
     pub usage_error: bool = false
 }
 
-/// Parses `bhead` / `btail` arguments: `-n N`, `-nN` or `--lines=N` (default 10), one optional
-/// path where `-` is standard input, and `--` to end flags. Anything else is a usage error.
+/// Parses `bhead` / `btail` arguments: `-n N`, `-nN` or `--lines=N` for lines (default 10),
+/// `-c N`, `-cN` or `--bytes=N` for bytes, one optional path where `-` is standard input, and
+/// `--` to end flags. Anything else is a usage error.
 pub fn parse_lines_args(args: [str]) -> LinesArgs {
     let r = LinesArgs {}
     let i: u64 = 0
@@ -281,18 +283,43 @@ pub fn parse_lines_args(args: [str]) -> LinesArgs {
             if i + 1 >= args.len() { r.usage_error = true; return r }
             let n = parse_count(args[i + 1].clone()) ?? { r.usage_error = true; return r }
             r.count = n
+            r.bytes = false
             i += 2
             continue
         }
         if !end_flags && a.starts_with("-n") && a.len() > 2 {
             let n = parse_count(a[2..a.len()].clone()) ?? { r.usage_error = true; return r }
             r.count = n
+            r.bytes = false
             i += 1
             continue
         }
         if !end_flags && a.starts_with("--lines=") {
             let n = parse_count(a[8..a.len()].clone()) ?? { r.usage_error = true; return r }
             r.count = n
+            r.bytes = false
+            i += 1
+            continue
+        }
+        if !end_flags && (a == "-c" || a == "--bytes") {
+            if i + 1 >= args.len() { r.usage_error = true; return r }
+            let n = parse_count(args[i + 1].clone()) ?? { r.usage_error = true; return r }
+            r.count = n
+            r.bytes = true
+            i += 2
+            continue
+        }
+        if !end_flags && a.starts_with("-c") && a.len() > 2 {
+            let n = parse_count(a[2..a.len()].clone()) ?? { r.usage_error = true; return r }
+            r.count = n
+            r.bytes = true
+            i += 1
+            continue
+        }
+        if !end_flags && a.starts_with("--bytes=") {
+            let n = parse_count(a[8..a.len()].clone()) ?? { r.usage_error = true; return r }
+            r.count = n
+            r.bytes = true
             i += 1
             continue
         }

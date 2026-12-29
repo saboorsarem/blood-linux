@@ -556,5 +556,55 @@ contains "help lists bbasename" "bbasename <path>..." "$("$BIN" --help)"
 "$BIN" bbasename --help >/dev/null
 "$BIN" bmv --help >/dev/null
 
+# --- bhead / btail stream and slice by bytes ---------------------------------
+seq 1 200000 > "$work/big.txt"
+check "bhead -n 3 of a 200000-line file" $'1\n2\n3' "$("$BIN" bhead -n 3 "$work/big.txt")"
+check "btail -n 3 of a 200000-line file" $'199998\n199999\n200000' "$("$BIN" btail -n 3 "$work/big.txt")"
+check "bhead -n 50000 counts every line" "50000" "$("$BIN" bhead -n 50000 "$work/big.txt" | wc -l | tr -d ' ')"
+check "bhead of a huge count copies the whole file" "$("$BIN" bcat "$work/big.txt" | wc -c | tr -d ' ')" "$("$BIN" bhead -n 1000000 "$work/big.txt" | wc -c | tr -d ' ')"
+printf 'abcdef' > "$work/letters.txt"
+check "bhead -c takes the first bytes" "abc" "$("$BIN" bhead -c 3 "$work/letters.txt")"
+check "bhead -cN form works" "ab" "$("$BIN" bhead -c2 "$work/letters.txt")"
+check "btail -c takes the last bytes" "def" "$("$BIN" btail -c 3 "$work/letters.txt")"
+check "bhead -c past the end of a file" "abcdef" "$("$BIN" bhead -c 99 "$work/letters.txt")"
+check "btail --bytes=0 prints nothing" "" "$("$BIN" btail --bytes=0 "$work/big.txt")"
+check "bhead -c from standard input" "abc" "$(printf 'abcdef' | "$BIN" bhead -c 3)"
+check "btail -c from standard input" "def" "$(printf 'abcdef' | "$BIN" btail -c 3)"
+endless=$(yes 2>/dev/null | timeout 10 "$BIN" bhead -n 1 || true)
+check "bhead stops an endless source at the limit" "y" "$endless"
+endless_bytes=$(yes 2>/dev/null | timeout 10 "$BIN" bhead -c 2 || true)
+check "bhead -c stops an endless source" "y" "$endless_bytes"
+contains "bhead --help mentions -c" "-c N  print the first N bytes" "$("$BIN" bhead --help)"
+contains "btail --help mentions -c" "-c N  print the last N bytes" "$("$BIN" btail --help)"
+set +e
+"$BIN" bhead -c >/dev/null 2>"$work/err.txt"; status=$?
+set -e
+check_status "bhead -c without a number exits 2" 2 "$status"
+check "bhead -c usage message" "usage: blood-linux bhead [-n N] [-c N] [file]" "$(cat "$work/err.txt")"
+
+# --- argv[0] dispatch --------------------------------------------------------
+mkdir -p "$work/bin"
+ln -sf "$BIN" "$work/bin/bls"
+ln -sf "$BIN" "$work/bin/bcat"
+ln -sf "$BIN" "$work/bin/btrue"
+ln -sf "$BIN" "$work/bin/bfalse"
+ln -sf "$BIN" "$work/bin/blood-linux"
+check "a bls link lists a directory" "$("$BIN" bls "$work/dir" | sort)" "$("$work/bin/bls" "$work/dir" | sort)"
+check "a bcat link prints a file" "$("$BIN" bcat "$work/dir/a.txt")" "$("$work/bin/bcat" "$work/dir/a.txt")"
+check "a bls link answers --help with its own usage" "usage: blood-linux bls" "$("$work/bin/bls" --help | head -1 | cut -c1-22)"
+"$work/bin/btrue"
+check_status "a btrue link exits 0" 0 "$?"
+set +e
+"$work/bin/bfalse"
+status=$?
+set -e
+check_status "a bfalse link exits 1" 1 "$status"
+check "the binary's own name still takes a tool" "alpha" "$("$work/bin/blood-linux" bhead -n 1 "$work/dir/a.txt")"
+set +e
+"$work/bin/bls" "$work/nowhere" 2>"$work/err.txt"; status=$?
+set -e
+check_status "a bls link reports a missing path as bls" 1 "$status"
+contains "a bls link names bls in its error" "bls: cannot access" "$(cat "$work/err.txt")"
+
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
