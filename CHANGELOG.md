@@ -14,6 +14,13 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **`bcat [file...]`** — streams file contents chunk by chunk over `std.sys.Fs.open` + `std.sys.Fs.read_some`. With no file operand, or where `-` is named, it copies standard input to standard output through `std.sys.Stdio.read_in`.
 - **`becho [-n] [text...]`** — echoes its arguments joined by single spaces; `-n` omits the trailing newline, `--` ends flags, and arguments are printed verbatim.
 - **`bstat <file...>`** — prints `file`, `kind`, `size`, `mode` (octal and `-rw-r--r--`), `inode`, `links`, `device`, `mtime` and `ctime` for each path.
+- **`bwc [-l] [-w] [-c] [file...]`** — counts lines, words and bytes, per file with a `total` line for several; standard input when no file or `-` is named. Files stream chunk by chunk and a word split across chunks still counts once.
+- **`bhead [-n N] [file]` / `btail [-n N] [file]`** — first or last N lines (default 10) of a file or standard input, copied byte for byte.
+- **`bmkdir [-p] <directory>...`** — creates directories; `-p` makes missing parents and accepts an existing directory.
+- **`brmdir <directory>...`** — removes empty directories; a file or a full directory is an error.
+- **`btouch <file>...`** — creates an empty file, or sets an existing file's times to now with `std.sys.Fs.set_times`.
+- **`brm [-f] [-i] [-r] <path>...`** — removes files; `-f` ignores missing paths, `-i` asks first, `-r` removes directory trees.
+- **`bls -d` and `-F`** — `-d` names a directory itself instead of its contents; `-F` marks directories `/`, symlinks `@` and executable files `*`.
 - **`benv [name...]`** — prints the environment as sorted `NAME=VALUE` lines, or only the names given; exits 1 when none of the named variables is set.
 - **`buname [-snrvm] [-a]`** — kernel name, host, release, version and machine; `-a` selects every field.
 - **`bsleep <duration>`** — pauses for a decimal number of seconds (`2`, `0.25`, `.5`) with an optional unit suffix (`ms`, `s`, `m`, `h`, `d`: `500ms`, `1.5s`, `2m`, `1h`, `1d`) on `std.time.sleep`.
@@ -52,9 +59,10 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **Colour precedence:** `--color=never`/`--color=always` override the environment; `--color=auto`
   honours `NO_COLOR` (which wins), then `FORCE_COLOR` and `CLICOLOR_FORCE`, then whether stdout is
   a terminal.
-- **Tests:** 51 Blood tests and 116 shell integration checks, including a link loop, a 3 MB file
+- **Tests:** 66 Blood tests and 163 shell integration checks, including a link loop, a 3 MB file
   compared byte for byte, permission-denied paths (skipped when run as root), inode and sort-key
-  columns, colour precedence, and measured fractional and `ms` sleeps.
+  columns, colour precedence, measured fractional and `ms` sleeps, and every new tool's success
+  and error paths (missing files, existing directories, non-empty directories, `-f`, `-i`, `-r`).
 
 ### Known limits — BLOCKED
 
@@ -62,7 +70,11 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - `buname` cannot call `uname(2)` itself: Blood 0.0.26 exposes it only as a raw extern service that needs the `.Ffi` capability, which this project does not take.
 - `bstat` cannot print an owner, group or access time: `std.sys.Stat` carries none of them.
 - `bsleep` cannot report an interrupted sleep: `std.sys.Clock` gives no `EINTR` indication.
-- `bls` has no block column (`-s`), no `-d`/`-F`, and does not descend into a symlinked directory.
+- `bls` has no block column (`-s`), `-F` marks fifos and sockets with nothing, and `-R` does not
+  descend into a symlinked directory.
+- `bhead`/`btail` read one source at a time into memory and take no `-c` byte mode; `bwc` counts
+  `
+` bytes as lines, like `wc`.
 - Colour honours `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE`, but not `CLICOLOR=0` or
   `TERM=dumb`.
 

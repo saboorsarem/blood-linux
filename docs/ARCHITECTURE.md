@@ -7,13 +7,16 @@
 | Module | Role |
 | --- | --- |
 | `src/main.blood` | `main`, `run`, `dispatch`, the tool list, the usage text, per-tool `--help` and the exit codes |
-| `src/args.blood` | argument parsing for `bls` (with the colour policy) and `becho`, path joining, word joining, duration parsing, name order and hidden-name tests |
+| `src/args.blood` | argument parsing for every tool (`bls` with the colour policy, `becho`, `bwc`, `bhead`/`btail`, `bmkdir`, `brm`), path joining and parent paths, word joining, duration parsing, name order and hidden-name tests |
 | `src/fmt.blood` | human-readable sizes, POSIX mode strings, padding and the kind letter used by `bls -l` |
-| `src/io.blood` | the two output helpers (`out`, `err`) every tool writes through |
-| `src/ls.blood` | `bls`: directory listing, recursion, colour, and the `-l` line format |
-| `src/cat.blood` | `bcat`: file contents over `std.sys.Fs.read`, and standard input over `std.sys.Stdio.read_in` |
+| `src/io.blood` | the output helpers (`out`, `err`, `write_bytes`) every tool writes through, and the standard-input readers (`read_stdin_all`, `read_line_stdin`) |
+| `src/ls.blood` | `bls`: directory listing, sorting, recursion, colour, `-d`/`-F`, and the `-l` line format |
+| `src/cat.blood` | `bcat`: file contents over `std.sys.Fs.open` + `read_some`, and standard input over `std.sys.Stdio.read_in` |
 | `src/echo.blood` | `becho`: words joined with single spaces |
 | `src/stat.blood` | `bstat`: the `key: value` lines, kind names and octal modes |
+| `src/wc.blood` | `bwc`: chunked line, word and byte counting |
+| `src/head.blood` | `bhead` / `btail`: byte-offset line slicing of a file or standard input |
+| `src/fsops.blood` | `bmkdir`, `brmdir`, `btouch`, `brm`: create, remove and touch paths |
 | `src/env.blood` | `benv`: `std.os.environ_bytes()` split into `NAME=VALUE` lines, sorted and optionally filtered |
 | `src/uname.blood` | `buname`: host name from `std.sys.Env.hostname()`, the other kernel fields from `/proc/sys/kernel/*`, machine from `std.os.host_cpu()` |
 | `src/sleep.blood` | `bsleep`, `btrue`, `bfalse` |
