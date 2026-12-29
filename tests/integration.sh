@@ -352,7 +352,7 @@ check "bwc -l counts lines only" "2" "$("$BIN" bwc -l "$work/wc.txt" | awk '{pri
 check "bwc -c counts bytes only" "14" "$("$BIN" bwc -c "$work/wc.txt" | awk '{print $1}')"
 check "bwc -lw counts lines and words" "2 3" "$("$BIN" bwc -lw "$work/wc.txt" | awk '{print $1, $2}')"
 check "bwc counts standard input" "2 3 14" "$(printf 'one two\nthree\n' | "$BIN" bwc | awk '{print $1, $2, $3}')"
-check "bwc prints a total for several files" "2" "$("$BIN" bwc "$work/wc.txt" "$work/wc.txt" | tail -1 | awk '{print $1}')"
+check "bwc prints a total for several files" "4" "$("$BIN" bwc "$work/wc.txt" "$work/wc.txt" | tail -1 | awk '{print $1}')"
 set +e
 "$BIN" bwc "$work/missing.txt" >/dev/null 2>"$work/err.txt"
 status=$?
@@ -465,7 +465,7 @@ check "bls -d names a directory itself" "$work/dir" "$("$BIN" bls -d "$work/dir"
 classify_out=$("$BIN" bls -F "$work/links")
 contains "bls -F marks directories" "sub/" "$classify_out"
 contains "bls -F marks symlinks" "link@" "$classify_out"
-check "bls -Fl shows a marked link with its target" "link@ -> a.txt" "$("$BIN" bls -Fl "$work/links" | awk '{print $4, $5, $6}')"
+check "bls -Fl shows a marked link with its target" "link@ -> a.txt" "$("$BIN" bls -Fl "$work/links" | grep 'link@' | awk '{print $4, $5, $6}')"
 check "bls -Fd marks the directory itself" "$work/dir/" "$("$BIN" bls -Fd "$work/dir")"
 
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
