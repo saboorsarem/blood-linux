@@ -460,3 +460,36 @@ test "colour policy: FORCE_COLOR paints a pipe and NO_COLOR wins over it" {
     assert !force_color(.Some(""))
     assert !force_color(.None)
 }
+
+test "entry_before_at orders by mtime, then name, and inverts for -r" {
+    let a: LsEntry = LsEntry {
+        name: "a",
+        stat: std.sys.Stat { kind: .File, len: 1u64, modified: std.time.Timestamp { ns: 100 }, inode: 1u64 },
+    }
+    let b: LsEntry = LsEntry {
+        name: "b",
+        stat: std.sys.Stat { kind: .File, len: 1u64, modified: std.time.Timestamp { ns: 300 }, inode: 2u64 },
+    }
+    let c: LsEntry = LsEntry {
+        name: "c",
+        stat: std.sys.Stat { kind: .File, len: 1u64, modified: std.time.Timestamp { ns: 200 }, inode: 3u64 },
+    }
+    let entries: Vec<LsEntry> = Vec.new<LsEntry>()
+    entries.push(a)
+    entries.push(b)
+    entries.push(c)
+    let by_time: LsArgs = parse_ls_args(["-t"])
+    let by_time_rev: LsArgs = parse_ls_args(["-tr"])
+    let by_name: LsArgs = parse_ls_args([])
+    assert compare_at(entries, 1u64, 2u64, .Time) < 0
+    assert compare_at(entries, 2u64, 1u64, .Time) > 0
+    assert compare_at(entries, 0u64, 0u64, .Time) == 0
+    assert entry_before_at(entries, 1u64, 2u64, by_time)
+    assert !entry_before_at(entries, 2u64, 1u64, by_time)
+    assert entry_before_at(entries, 2u64, 1u64, by_time_rev)
+    assert entry_before_at(entries, 0u64, 1u64, by_name)
+    let sorted: Vec<LsEntry> = sort_entries(entries, by_time)
+    assert sorted[0].name == "b" && sorted[1].name == "c" && sorted[2].name == "a"
+    let reversed: Vec<LsEntry> = sort_entries(entries, by_time_rev)
+    assert reversed[0].name == "a" && reversed[1].name == "c" && reversed[2].name == "b"
+}
