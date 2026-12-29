@@ -212,6 +212,7 @@ test "bls -h prints human-readable sizes in the long form" {
 
 test "bls -R descends into subdirectories with a header" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d")?
         std.sys.Fs.create_dir("/d/sub")?
         std.sys.write_text("/d/top.txt", "t")?
         std.sys.write_text("/d/sub/inner.txt", "i")?
@@ -223,6 +224,7 @@ test "bls -R descends into subdirectories with a header" {
 
 test "bls --color paints directories and --color=never keeps output plain" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d")?
         std.sys.Fs.create_dir("/d/sub")?
         std.sys.write_text("/d/top.txt", "t")?
         assert cmd_ls(["--color", "/d"]) == 0u8
