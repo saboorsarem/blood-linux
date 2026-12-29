@@ -1,5 +1,9 @@
 # blood-linux
 
+[![Linux](https://github.com/saboorsarem/blood-linux/actions/workflows/linux.yml/badge.svg)](https://github.com/saboorsarem/blood-linux/actions/workflows/linux.yml)
+[![Release](https://img.shields.io/github/v/release/saboorsarem/blood-linux)](https://github.com/saboorsarem/blood-linux/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Pure-Blood Linux userspace tools: small, self-contained command line utilities written for the [Blood](https://github.com/anomalyco/blood) toolchain (0.0.26), with no C, Rust, Electron, TypeScript, Node or AI code in the project.
 
 `blood-linux` is **experimental**. It is a userspace toolbox that reads and writes files and prints information; it does not touch kernel interfaces beyond the ordinary system calls the Blood standard library exposes, and it makes no claim of kernel support.
