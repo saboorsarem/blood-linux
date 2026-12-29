@@ -10,13 +10,11 @@ pub fn cmd_cp(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         return 2u8
     }
     if a.usage_error || a.paths.len() != 2 {
-        err("usage: blood-linux bcp [-r] [-i] [-n] <source> <destination>\n")
+        err("usage: blood-linux bcp [-r] [-i] [-n] [-v] <source> <destination>\n")
         return 2u8
     }
     let from = a.paths[0].clone()
     let to = a.paths[1].clone()
-    let target = destination_for(from, to)
-    if !replace_allowed("bcp", target, a.no_clobber, a.interactive) { return 1u8 }
     if copy_path(from, to, a.recursive, a.no_clobber, a.interactive, a.verbose) { 0u8 } else { 1u8 }
 }
 
@@ -30,7 +28,7 @@ pub fn cmd_mv(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         return 2u8
     }
     if a.usage_error || a.paths.len() != 2 {
-        err("usage: blood-linux bmv [-i] [-n] <source> <destination>\n")
+        err("usage: blood-linux bmv [-i] [-n] [-v] <source> <destination>\n")
         return 2u8
     }
     let from = a.paths[0].clone()

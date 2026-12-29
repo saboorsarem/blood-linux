@@ -8,7 +8,7 @@ namespace blinux
 pub fn cmd_head(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let a = parse_lines_args(args)
     if a.usage_error {
-        err("usage: blood-linux bhead [-n N] [-c N] [file]...\n")
+        err("usage: blood-linux bhead [-n N] [-c N] [-qvz] [file]...\n")
         return 2u8
     }
     let paths = source_paths(a.paths)
@@ -30,7 +30,7 @@ pub fn cmd_head(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
 pub fn cmd_tail(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let a = parse_lines_args(args)
     if a.usage_error {
-        err("usage: blood-linux btail [-n N] [-c N] [file]...\n")
+        err("usage: blood-linux btail [-n N] [-c N] [-qvz] [file]...\n")
         return 2u8
     }
     let paths = source_paths(a.paths)
