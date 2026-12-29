@@ -9,9 +9,9 @@ pub fn cmd_stat(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         return 2u8
     }
     let failed = false
-    for i in 0..args.len() {
+    for i in 0..paths.len() {
         if i > 0 { out("\n") }
-        let path = args[i].clone()
+        let path = paths[i].clone()
         let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => {
             err("bstat: cannot stat '${path}'\n")
             failed = true

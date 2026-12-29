@@ -35,8 +35,8 @@ pub fn cmd_rmdir(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         return 2u8
     }
     let failed = false
-    for i in 0..args.len() {
-        let path = args[i].clone()
+    for i in 0..paths.len() {
+        let path = paths[i].clone()
         match lstat_opt(path) {
             .None => {
                 err("brmdir: cannot remove '${path}'\n")

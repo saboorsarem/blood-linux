@@ -600,6 +600,61 @@ status=$?
 set -e
 check_status "a bfalse link exits 1" 1 "$status"
 check "the binary's own name still takes a tool" "alpha" "$("$work/bin/blood-linux" bhead -n 1 "$work/dir/a.txt")"
+
+# --- multi-file, signed counts, -i/-n and -- ---------------------------------
+printf 'a\nb\nc\nd\ne\n' > "$work/five.txt"
+printf 'one\ntwo\n' > "$work/two.txt"
+check "bhead -n -2 drops the last two lines" $'a\nb\nc' "$("$BIN" bhead -n -2 "$work/five.txt")"
+check "bhead -c -2 drops the last two bytes" $'a\nb\nc\nd' "$("$BIN" bhead -c -2 "$work/five.txt")"
+check "bhead -n -0 keeps everything" "5" "$("$BIN" bhead -n -0 "$work/five.txt" | wc -l | tr -d ' ')"
+check "btail -n +3 starts at line three" $'c\nd\ne' "$("$BIN" btail -n +3 "$work/five.txt")"
+check "btail -n +0 keeps everything" "5" "$("$BIN" btail -n +0 "$work/five.txt" | wc -l | tr -d ' ')"
+check "btail -c +3 starts at byte three" $'b\nc\nd\ne' "$("$BIN" btail -c +3 "$work/five.txt")"
+check "bhead -n -2 from standard input" $'1\n2' "$(printf '1\n2\n3\n4\n' | "$BIN" bhead -n -2)"
+check "bhead prints a header per file" $'==> '"$work"$'/two.txt <==\none' "$("$BIN" bhead -n 1 "$work/five.txt" "$work/two.txt" | tail -2)"
+check "bhead headers separate the files with a blank line" "3" "$("$BIN" bhead -n 1 "$work/five.txt" "$work/two.txt" | grep -c '^$')"
+check "btail prints a header per file" $'==> '"$work"$'/two.txt <==\ntwo' "$("$BIN" btail -n 1 "$work/five.txt" "$work/two.txt" | tail -2)"
+check "a single file gets no header" "a" "$("$BIN" bhead -n 1 "$work/five.txt")"
+set +e
+"$BIN" bhead -n 1 "$work/two.txt" "$work/nowhere.txt" >/dev/null 2>"$work/err.txt"; status=$?
+set -e
+check_status "a missing file among several exits 1" 1 "$status"
+check "a missing file among several is named" "bhead: cannot read '$work/nowhere.txt'" "$(cat "$work/err.txt")"
+set +e
+"$BIN" bhead -n - >/dev/null 2>&1; status=$?
+set -e
+check_status "bhead refuses a lone sign" 2 "$status"
+
+printf 'new\n' > "$work/mv-new.txt"
+printf 'old\n' > "$work/mv-old.txt"
+set +e
+"$BIN" bmv -n "$work/mv-new.txt" "$work/mv-old.txt" 2>"$work/err.txt"; status=$?
+set -e
+check_status "bmv -n on an existing destination exits 1" 1 "$status"
+check "bmv -n message" "bmv: not replacing '$work/mv-old.txt'" "$(cat "$work/err.txt")"
+check "bmv -n keeps the destination" "old" "$(cat "$work/mv-old.txt")"
+check "bmv -n keeps the source" "new" "$(cat "$work/mv-new.txt")"
+printf 'n\n' | "$BIN" bmv -i "$work/mv-new.txt" "$work/mv-old.txt" 2>"$work/err.txt" || true
+check "bmv -i asks on standard error" "bmv: overwrite '$work/mv-old.txt'? " "$(cat "$work/err.txt")"
+check "bmv -i keeps the destination on no" "old" "$(cat "$work/mv-old.txt")"
+printf 'y\n' | "$BIN" bmv -i "$work/mv-new.txt" "$work/mv-old.txt" 2>/dev/null
+check "bmv -i replaces on yes" "new" "$(cat "$work/mv-old.txt")"
+printf 'copy\n' > "$work/cp-new.txt"
+printf 'keep\n' > "$work/cp-old.txt"
+set +e
+"$BIN" bcp -n "$work/cp-new.txt" "$work/cp-old.txt" 2>"$work/err.txt"; status=$?
+set -e
+check_status "bcp -n on an existing destination exits 1" 1 "$status"
+check "bcp -n message" "bcp: not replacing '$work/cp-old.txt'" "$(cat "$work/err.txt")"
+check "bcp -n keeps the destination" "keep" "$(cat "$work/cp-old.txt")"
+printf 'y\n' | "$BIN" bcp -i "$work/cp-new.txt" "$work/cp-old.txt" 2>/dev/null
+check "bcp -i replaces on yes" "copy" "$(cat "$work/cp-old.txt")"
+printf 'dash\n' > "$work/-dashed.txt"
+check "bcp -- takes a name that starts with a dash" "dash" "$("$BIN" bcp -- "$work/-dashed.txt" "$work/dashed-copy.txt"; cat "$work/dashed-copy.txt" | tr -d '\n')"
+check "bstat -- reads a dashed name" "dash" "$("$BIN" bstat -- "$work/-dashed.txt" | awk '/^size:/ {print $2}')"
+check "bcat -- reads a dashed name" "dash" "$("$BIN" bcat -- "$work/-dashed.txt")"
+check "bdirname -- treats a dashed operand as a path" "." "$("$BIN" bdirname -- -dashed)"
+check "btouch -- creates a dashed name" "yes" "$("$BIN" btouch -- "$work/-touched.txt"; [ -f "$work/-touched.txt" ] && echo yes || echo no)"
 set +e
 "$work/bin/bls" "$work/nowhere" 2>"$work/err.txt"; status=$?
 set -e

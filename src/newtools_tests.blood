@@ -339,7 +339,7 @@ test "bhead prints all but the last lines and bytes" {
         assert std.sys.Stdio.Capture.stdout_text()? == "a\nb\nc\n"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_head(["-c", "-2", "/five.txt"]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "a\nb\nc\nd\ne"
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\nb\nc\nd\n"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_head(["-n", "-0", "/five.txt"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "a\nb\nc\nd\ne\n"

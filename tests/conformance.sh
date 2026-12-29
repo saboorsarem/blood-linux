@@ -106,6 +106,30 @@ same "bhead -c past the end" "$(ours bhead -c 999 lines.txt)" "$(ref head -c 999
 same "bhead -c from standard input" "$(ours bhead -c 5 < words.txt)" "$(ref head -c 5 < words.txt)"
 same "btail -c from standard input" "$(ours btail -c 5 < words.txt)" "$(ref tail -c 5 < words.txt)"
 
+# --- signed counts, several files, and mv -n/-i --------------------------------
+same "bhead -n -2" "$(ours bhead -n -2 lines.txt)" "$(ref head -n -2 lines.txt)"
+same "bhead -c -2" "$(ours bhead -c -2 lines.txt)" "$(ref head -c -2 lines.txt)"
+same "bhead -n -0" "$(ours bhead -n -0 lines.txt)" "$(ref head -n -0 lines.txt)"
+same "btail -n +2" "$(ours btail -n +2 lines.txt)" "$(ref tail -n +2 lines.txt)"
+same "btail -n +0" "$(ours btail -n +0 lines.txt)" "$(ref tail -n +0 lines.txt)"
+same "btail -c +3" "$(ours btail -c +3 lines.txt)" "$(ref tail -c +3 lines.txt)"
+same "bhead -n -2 of standard input" "$(ours bhead -n -2 < lines.txt)" "$(ref head -n -2 < lines.txt)"
+same "bhead two files" "$(ours bhead -n 1 lines.txt words.txt)" "$(ref head -n 1 lines.txt words.txt)"
+same "btail two files" "$(ours btail -n 1 lines.txt words.txt)" "$(ref tail -n 1 lines.txt words.txt)"
+same "bhead two files with -c" "$(ours bhead -c 3 lines.txt words.txt)" "$(ref head -c 3 lines.txt words.txt)"
+same "bhead a missing file among several" "$(ours bhead -n 1 lines.txt missing.txt 2>/dev/null)" "$(ref head -n 1 lines.txt missing.txt 2>/dev/null)"
+printf 'new
+' > mv-n-src.txt
+printf 'old
+' > mv-n-dst.txt
+status_is "bmv -n on an existing destination" "$(status_of mv -n mv-n-src.txt mv-n-dst.txt)" "$(status_of "$BIN" bmv -n mv-n-src.txt mv-n-dst.txt)"
+same "bmv -n leaves the destination" "$(cat mv-n-dst.txt)" "old"
+printf 'n
+' | "$BIN" bmv -i mv-n-src.txt mv-n-dst.txt >/dev/null 2>&1
+printf 'n
+' | mv -i mv-n-src.txt mv-n-dst.txt >/dev/null 2>&1
+same "bmv -i keeps the destination on no" "$(cat mv-n-dst.txt)" "old"
+
 # --- bls vs ls (short forms compare byte for byte) ---------------------------
 same "bls plain" "$(ours bls listing | sort)" "$(ref ls listing | sort)"
 same "bls current directory" "$(ours bls | sort)" "$(ref ls | sort)"
