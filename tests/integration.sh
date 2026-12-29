@@ -345,9 +345,6 @@ case "$status" in
 esac
 check "bcat prints no error against an early-closed reader" "" "$(cat "$work/err.txt")"
 
-printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
-[ "$fail" -eq 0 ]
-
 # --- bwc ---------------------------------------------------------------------
 printf 'one two\nthree\n' > "$work/wc.txt"
 check "bwc counts a file" "2 3 14" "$("$BIN" bwc "$work/wc.txt" | awk '{print $1, $2, $3}')"
@@ -470,3 +467,6 @@ contains "bls -F marks directories" "sub/" "$classify_out"
 contains "bls -F marks symlinks" "link@" "$classify_out"
 check "bls -Fl shows a marked link with its target" "link@ -> a.txt" "$("$BIN" bls -Fl "$work/links" | awk '{print $4, $5, $6}')"
 check "bls -Fd marks the directory itself" "$work/dir/" "$("$BIN" bls -Fd "$work/dir")"
+
+printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
