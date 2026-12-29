@@ -1,0 +1,98 @@
+namespace blinux
+
+test "dirname_of follows the POSIX rules" {
+    assert dirname_of("a/b") == "a"
+    assert dirname_of("a/b/c") == "a/b"
+    assert dirname_of("/a") == "/"
+    assert dirname_of("/a/b") == "/a"
+    assert dirname_of("a") == "."
+    assert dirname_of("a/") == "."
+    assert dirname_of("a/b/") == "a"
+    assert dirname_of("/") == "/"
+    assert dirname_of("//") == "/"
+    assert dirname_of("//a") == "/"
+    assert dirname_of("") == "."
+}
+
+test "basename_of follows the POSIX rules" {
+    assert basename_of("a/b") == "b"
+    assert basename_of("/a") == "a"
+    assert basename_of("a") == "a"
+    assert basename_of("a/") == "a"
+    assert basename_of("/a/b/") == "b"
+    assert basename_of("/") == "/"
+    assert basename_of("//") == "/"
+    assert basename_of("") == ""
+}
+
+test "bdirname and bbasename print one line per path" {
+    provide { std.sys.Stdio.Capture } {
+        assert cmd_dirname(["/x/y/z", "plain"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "/x/y\n.\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_basename(["/x/y/z", "/"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "z\n/\n"
+    }
+}
+
+test "bdirname and bbasename without an operand exit 2" {
+    provide { std.sys.Stdio.Capture } {
+        assert cmd_dirname([]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bdirname <path>...\n"
+        assert cmd_basename([]) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: blood-linux bbasename <path>...\n"
+    }
+}
+
+test "bcp copies a file and bmv renames it" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/from.txt", "hello\n")?
+        assert cmd_cp(["/from.txt", "/to.txt"]) == 0u8
+        assert std.sys.Fs.read_text("/to.txt")? == "hello\n"
+        assert cmd_cp(["/from.txt", "/to.txt"]) == 0u8
+        assert cmd_mv(["/to.txt", "/moved.txt"]) == 0u8
+        assert cmd_cp(["/moved.txt", "/nope.txt"]) == 1u8
+        assert std.sys.Fs.read_text("/moved.txt")? == "hello\n"
+    }
+}
+
+test "bcp and bmv refuse a missing source and a bad flag" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert cmd_cp(["/gone", "/x"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bcp: cannot copy '/gone': no such file or directory\n"
+        assert cmd_mv(["/gone", "/x"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bmv: cannot move '/gone': no such file or directory\n"
+        assert cmd_cp(["-q", "/a", "/b"]) == 2u8
+        assert cmd_cp(["/only"]) == 2u8
+        assert cmd_mv([]) == 2u8
+    }
+}
+
+test "bcp copies a directory tree only with -r and lands inside a destination directory" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/tree")?
+        std.sys.Fs.create_dir("/tree/sub")?
+        std.sys.write_text("/tree/one.txt", "1\n")?
+        std.sys.write_text("/tree/sub/two.txt", "2\n")?
+        assert cmd_cp(["/tree", "/copy"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bcp: cannot copy '/tree': is a directory (use -r)\n"
+        assert cmd_cp(["-r", "/tree", "/copy"]) == 0u8
+        assert std.sys.Fs.read_text("/copy/one.txt")? == "1\n"
+        assert std.sys.Fs.read_text("/copy/sub/two.txt")? == "2\n"
+        std.sys.Fs.create_dir("/into")?
+        assert cmd_cp(["-r", "/tree", "/into"]) == 0u8
+        assert std.sys.Fs.read_text("/into/tree/sub/two.txt")? == "2\n"
+        assert cmd_mv(["/copy", "/into"]) == 0u8
+        assert std.sys.Fs.read_text("/into/copy/one.txt")? == "1\n"
+    }
+}
+
+test "bcp -r refuses to copy a directory into itself" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/self")?
+        std.sys.Fs.create_dir("/self/sub")?
+        assert cmd_cp(["-r", "/self", "/self/sub"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bcp: cannot copy '/self' into itself ('/self/sub')\n"
+        assert cmd_cp(["-r", "/self", "/self"]) == 1u8
+    }
+}

@@ -60,6 +60,9 @@ jobs:
       - name: Shell integration tests
         run: bash tests/integration.sh dist/blood-linux
 
+      - name: Coreutils conformance tests
+        run: bash tests/conformance.sh dist/blood-linux
+
       - name: Upload the binary
         uses: actions/upload-artifact@v7
         with:

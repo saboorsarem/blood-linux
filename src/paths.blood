@@ -1,0 +1,49 @@
+namespace blinux
+
+/// `bdirname <path>...` — print each path without its last component, following the POSIX
+/// `dirname` rules: `a/b` gives `a`, a bare name gives `.`, `/a` gives `/`, and a trailing slash is
+/// ignored.
+pub fn cmd_dirname(args: [str]) -> u8 needs { std.sys.Stdio } {
+    if args.len() == 0 {
+        err("usage: blood-linux bdirname <path>...\n")
+        return 2u8
+    }
+    for i in 0..args.len() { out("${dirname_of(args[i].clone())}\n") }
+    0u8
+}
+
+/// `bbasename <path>...` — print the last component of each path, following the POSIX `basename`
+/// rules: trailing slashes are ignored and `/` answers `/`.
+pub fn cmd_basename(args: [str]) -> u8 needs { std.sys.Stdio } {
+    if args.len() == 0 {
+        err("usage: blood-linux bbasename <path>...\n")
+        return 2u8
+    }
+    for i in 0..args.len() { out("${basename_of(args[i].clone())}\n") }
+    0u8
+}
+
+/// The directory above `path` in POSIX `dirname` form.
+pub fn dirname_of(path: str) -> str {
+    let end = path.len()
+    while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
+    if end == 1 && path.byte(0) == '/' { return "/" }
+    let cut = end
+    while cut > 0 && path.byte(cut - 1) != '/' { cut -= 1 }
+    if cut == 0 { return "." }
+    let head_end = cut - 1
+    let stop = head_end
+    while stop > 1 && path.byte(stop - 1) == '/' { stop -= 1 }
+    if stop == 0 { return "/" }
+    path[0..stop].clone()
+}
+
+/// The last component of `path` in POSIX `basename` form.
+pub fn basename_of(path: str) -> str {
+    let end = path.len()
+    while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
+    if end == 1 && path.byte(0) == '/' { return "/" }
+    let cut = end
+    while cut > 0 && path.byte(cut - 1) != '/' { cut -= 1 }
+    path[cut..end].clone()
+}

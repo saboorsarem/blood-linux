@@ -468,5 +468,93 @@ contains "bls -F marks symlinks" "link@" "$classify_out"
 check "bls -Fl shows a marked link with its target" "link@ -> a.txt" "$("$BIN" bls -Fl "$work/links" | awk '$4 == "link@" {print $4, $5, $6}')"
 check "bls -Fd marks the directory itself" "$work/dir/" "$("$BIN" bls -Fd "$work/dir")"
 
+# --- bdirname and bbasename --------------------------------------------------
+check "bdirname drops the last component" "a" "$("$BIN" bdirname a/b)"
+check "bdirname of a bare name is dot" "." "$("$BIN" bdirname name)"
+check "bdirname of a root path is root" "/" "$("$BIN" bdirname /a)"
+check "bdirname ignores a trailing slash" "a" "$("$BIN" bdirname a/b/)"
+check "bdirname prints one line per path" $'a\n.\n' "$("$BIN" bdirname a/b name)"
+check "bbasename keeps the last component" "b" "$("$BIN" bbasename a/b)"
+check "bbasename of root is root" "/" "$("$BIN" bbasename /)"
+check "bbasename ignores a trailing slash" "b" "$("$BIN" bbasename /a/b/)"
+check "bbasename prints one line per path" $'b\nd\n' "$("$BIN" bbasename a/b c/d)"
+set +e
+"$BIN" bdirname 2>"$work/err.txt"; status=$?
+set -e
+check_status "bdirname without an operand exits 2" 2 "$status"
+check "bdirname usage message" "usage: blood-linux bdirname <path>..." "$(cat "$work/err.txt")"
+set +e
+"$BIN" bbasename 2>"$work/err.txt"; status=$?
+set -e
+check_status "bbasename without an operand exits 2" 2 "$status"
+
+# --- bcp ---------------------------------------------------------------------
+printf 'copy me\n' > "$work/copy-src.txt"
+"$BIN" bcp "$work/copy-src.txt" "$work/copy-dst.txt"
+check "bcp copies a file" "copy me" "$(cat "$work/copy-dst.txt")"
+"$BIN" bcp "$work/copy-src.txt" "$work/copy-dst.txt"
+check "bcp overwrites an existing file" "copy me" "$(cat "$work/copy-dst.txt")"
+mkdir -p "$work/copy-into"
+"$BIN" bcp "$work/copy-src.txt" "$work/copy-into"
+check "bcp into a directory keeps the source name" "copy me" "$(cat "$work/copy-into/copy-src.txt")"
+"$BIN" bcp -r "$work/dir" "$work/copy-tree"
+check "bcp -r copies a directory tree" "inner" "$(cat "$work/copy-tree/sub/inner.txt")"
+contains "bcp -r lists help for -r" "copy a directory tree" "$("$BIN" bcp --help)"
+set +e
+"$BIN" bcp "$work/dir" "$work/copy-again" 2>"$work/err.txt"; status=$?
+set -e
+check_status "bcp on a directory without -r exits 1" 1 "$status"
+check "bcp directory message" "bcp: cannot copy '$work/dir': is a directory (use -r)" "$(cat "$work/err.txt")"
+set +e
+"$BIN" bcp -r "$work/dir" "$work/dir/sub" 2>"$work/err.txt"; status=$?
+set -e
+check_status "bcp -r into itself exits 1" 1 "$status"
+check "bcp into itself message" "bcp: cannot copy '$work/dir' into itself ('$work/dir/sub')" "$(cat "$work/err.txt")"
+check_status "bcp -r into itself created nothing" 0 "$([ -e "$work/dir/sub/dir" ] && echo 1 || echo 0)"
+set +e
+"$BIN" bcp "$work/nowhere.txt" "$work/x.txt" 2>"$work/err.txt"; status=$?
+set -e
+check_status "bcp on a missing source exits 1" 1 "$status"
+check "bcp missing source message" "bcp: cannot copy '$work/nowhere.txt': no such file or directory" "$(cat "$work/err.txt")"
+set +e
+"$BIN" bcp -q "$work/copy-src.txt" "$work/x.txt" 2>"$work/err.txt"; status=$?
+set -e
+check_status "bcp on an unknown flag exits 2" 2 "$status"
+check "bcp unknown flag message" "bcp: unknown flag '-q'" "$(cat "$work/err.txt")"
+set +e
+"$BIN" bcp "$work/copy-src.txt" 2>/dev/null; status=$?
+set -e
+check_status "bcp without a destination exits 2" 2 "$status"
+
+# --- bmv ---------------------------------------------------------------------
+printf 'move me\n' > "$work/mv-src.txt"
+"$BIN" bmv "$work/mv-src.txt" "$work/mv-dst.txt"
+check "bmv renames a file" "move me" "$(cat "$work/mv-dst.txt")"
+check_status "bmv leaves the old name gone" 0 "$([ -e "$work/mv-src.txt" ] && echo 1 || echo 0)"
+mkdir -p "$work/mv-into"
+"$BIN" bmv "$work/mv-dst.txt" "$work/mv-into"
+check "bmv into a directory keeps the source name" "move me" "$(cat "$work/mv-into/mv-dst.txt")"
+set +e
+"$BIN" bmv "$work/nowhere.txt" "$work/y.txt" 2>"$work/err.txt"; status=$?
+set -e
+check_status "bmv on a missing source exits 1" 1 "$status"
+check "bmv missing source message" "bmv: cannot move '$work/nowhere.txt': no such file or directory" "$(cat "$work/err.txt")"
+set +e
+"$BIN" bmv -q "$work/mv-into/mv-dst.txt" "$work/y.txt" 2>"$work/err.txt"; status=$?
+set -e
+check_status "bmv on an unknown flag exits 2" 2 "$status"
+check "bmv unknown flag message" "bmv: unknown flag '-q'" "$(cat "$work/err.txt")"
+set +e
+"$BIN" bmv 2>/dev/null; status=$?
+set -e
+check_status "bmv without operands exits 2" 2 "$status"
+contains "help lists bcp" "bcp [-r] <src> <dst>" "$("$BIN" --help)"
+contains "help lists bmv" "bmv <src> <dst>" "$("$BIN" --help)"
+contains "help lists bdirname" "bdirname <path>..." "$("$BIN" --help)"
+contains "help lists bbasename" "bbasename <path>..." "$("$BIN" --help)"
+"$BIN" bdirname --help >/dev/null
+"$BIN" bbasename --help >/dev/null
+"$BIN" bmv --help >/dev/null
+
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

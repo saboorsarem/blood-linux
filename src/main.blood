@@ -12,9 +12,10 @@ pub fn main() -> u8 {
 pub const VERSION: str = "0.1.0"
 
 /// The tools this build carries, in help order.
-pub const TOOLS: [str; 16] = [
+pub const TOOLS: [str; 20] = [
     "bls", "bcat", "becho", "bstat", "bwc", "bhead", "btail", "benv", "buname",
-    "bmkdir", "brmdir", "btouch", "brm", "bsleep", "btrue", "bfalse",
+    "bmkdir", "brmdir", "btouch", "brm", "bcp", "bmv", "bdirname", "bbasename",
+    "bsleep", "btrue", "bfalse",
 ]
 
 /// Dispatches the arguments after the program name: `args[0]` is the tool.
@@ -46,6 +47,10 @@ pub fn dispatch(tool: str, rest: Vec<str>) -> u8
     if tool == "brmdir" { return cmd_rmdir(rest) }
     if tool == "btouch" { return cmd_touch(rest) }
     if tool == "brm" { return cmd_rm(rest) }
+    if tool == "bcp" { return cmd_cp(rest) }
+    if tool == "bmv" { return cmd_mv(rest) }
+    if tool == "bdirname" { return cmd_dirname(rest) }
+    if tool == "bbasename" { return cmd_basename(rest) }
     if tool == "benv" { return cmd_env(rest) }
     if tool == "buname" { return cmd_uname(rest) }
     if tool == "bsleep" { return cmd_sleep(rest) }

@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Differential conformance: run blood-linux tools and their GNU coreutils counterparts on the same
+# fixtures and require the same stdout (or the same exit status where output is a message).
+# Output shapes that intentionally differ are listed in docs/DESIGN.md ("Conformance" section) and
+# are compared after the stated normalisation here:
+#   * bwc pads its counts differently from wc, so only the three numbers are compared;
+#   * bls -l prints ISO-8601 mtimes, so only the non-long forms are compared byte for byte.
+# Usage: tests/conformance.sh [path-to-blood-linux]
+set -uo pipefail
+export LC_ALL=C
+
+BIN=${1:-./blood-linux}
+case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
+if [ ! -x "$BIN" ]; then printf 'conformance: %s is not executable\n' "$BIN" >&2; exit 2; fi
+for ref in ls cat wc head tail echo mkdir rmdir rm cp mv touch basename dirname; do
+    if ! command -v "$ref" >/dev/null 2>&1; then
+        printf 'conformance: coreutils %s is missing\n' "$ref" >&2
+        exit 2
+    fi
+done
+
+pass=0
+fail=0
+
+same() { # label ours reference
+    if [ "$2" = "$3" ]; then
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
+        printf 'MISMATCH %s\n  coreutils:  %s\n  blood-linux: %s\n' "$1" "$(printf '%s' "$3" | head -c 300)" "$(printf '%s' "$2" | head -c 300)"
+    fi
+}
+
+status_is() { # label want got
+    if [ "$2" = "$3" ]; then
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
+        printf 'MISMATCH %s: coreutils status %s, blood-linux status %s\n' "$1" "$2" "$3"
+    fi
+}
+
+ours() { "$BIN" "$@" 2>/dev/null; }
+ref() { "$@" 2>/dev/null; }
+status_of() { "$@" >/dev/null 2>&1; printf '%s' "$?"; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work" || exit 2
+
+# --- fixtures ----------------------------------------------------------------
+printf 'alpha\nbeta\ngamma\n' > lines.txt
+printf 'no trailing newline' > noeol.txt
+: > empty.txt
+printf '\000\001\002\377binary\n' > bin.dat
+printf 'one two three\nfour five\n\nseven\n' > words.txt
+mkdir -p tree/inner
+printf 'leaf\n' > tree/leaf.txt
+printf 'deep\n' > tree/inner/deep.txt
+mkdir -p listing/emptydir
+printf '#!/bin/sh\n' > listing/run.sh
+chmod 755 listing/run.sh
+ln -s run.sh listing/link
+
+# --- bcat vs cat -------------------------------------------------------------
+same "bcat file" "$(ours bcat lines.txt)" "$(ref cat lines.txt)"
+same "bcat empty file" "$(ours bcat empty.txt)" "$(ref cat empty.txt)"
+same "bcat no trailing newline" "$(ours bcat noeol.txt)" "$(ref cat noeol.txt)"
+same "bcat binary bytes" "$(ours bcat bin.dat | od -An -tx1)" "$(ref cat bin.dat | od -An -tx1)"
+same "bcat two files" "$(ours bcat lines.txt words.txt)" "$(ref cat lines.txt words.txt)"
+same "bcat standard input" "$(ours bcat < lines.txt)" "$(ref cat < lines.txt)"
+
+# --- bwc vs wc ---------------------------------------------------------------
+same "bwc numbers" "$(ours bwc words.txt | awk '{print $1, $2, $3}')" "$(ref wc words.txt | awk '{print $1, $2, $3}')"
+same "bwc -l" "$(ours bwc -l words.txt | awk '{print $1}')" "$(ref wc -l words.txt | awk '{print $1}')"
+same "bwc -w" "$(ours bwc -w words.txt | awk '{print $1}')" "$(ref wc -w words.txt | awk '{print $1}')"
+same "bwc -c" "$(ours bwc -c words.txt | awk '{print $1}')" "$(ref wc -c words.txt | awk '{print $1}')"
+same "bwc two files and total" "$(ours bwc words.txt lines.txt | awk '{print $1, $2, $3}')" "$(ref wc words.txt lines.txt | awk '{print $1, $2, $3}')"
+same "bwc standard input" "$(ours bwc < words.txt | awk '{print $1, $2, $3}')" "$(ref wc < words.txt | awk '{print $1, $2, $3}')"
+same "bwc empty file" "$(ours bwc empty.txt | awk '{print $1, $2, $3}')" "$(ref wc empty.txt | awk '{print $1, $2, $3}')"
+
+# --- bhead / btail vs head / tail -------------------------------------------
+for n in 0 1 2 99; do
+    same "bhead -n $n" "$(ours bhead -n "$n" lines.txt)" "$(ref head -n "$n" lines.txt)"
+    same "btail -n $n" "$(ours btail -n "$n" lines.txt)" "$(ref tail -n "$n" lines.txt)"
+done
+same "bhead default" "$(ours bhead lines.txt)" "$(ref head lines.txt)"
+same "btail default" "$(ours btail lines.txt)" "$(ref tail lines.txt)"
+same "bhead no trailing newline" "$(ours bhead -n 1 noeol.txt)" "$(ref head -n 1 noeol.txt)"
+same "bhead empty file" "$(ours bhead empty.txt)" "$(ref head empty.txt)"
+same "btail empty file" "$(ours btail empty.txt)" "$(ref tail empty.txt)"
+same "bhead standard input" "$(ours bhead -n 2 < lines.txt)" "$(ref head -n 2 < lines.txt)"
+same "btail standard input" "$(ours btail -n 2 < lines.txt)" "$(ref tail -n 2 < lines.txt)"
+
+# --- bls vs ls (short forms compare byte for byte) ---------------------------
+same "bls plain" "$(ours bls listing | sort)" "$(ref ls listing | sort)"
+same "bls current directory" "$(ours bls | sort)" "$(ref ls | sort)"
+same "bls -a" "$(ours bls -a listing | sort)" "$(ref ls -a listing | sort)"
+same "bls -F" "$(ours bls -F listing | sort)" "$(ref ls -F listing | sort)"
+same "bls -d" "$(ours bls -d listing)" "$(ref ls -d listing)"
+same "bls -Fd" "$(ours bls -Fd listing)" "$(ref ls -Fd listing)"
+same "bls -ld? no: bls -d on a file" "$(ours bls -d lines.txt)" "$(ref ls -d lines.txt)"
+same "bls -a -F" "$(ours bls -aF listing | sort)" "$(ref ls -aF listing | sort)"
+
+# --- becho vs echo -----------------------------------------------------------
+same "becho words" "$(ours becho hello world)" "$(ref echo hello world)"
+same "becho empty" "$(ours becho)" "$(ref echo)"
+same "becho -n" "$(ours becho -n hi | od -An -c)" "$(ref echo -n hi | od -An -c)"
+
+# --- bdirname / bbasename vs dirname / basename ------------------------------
+for p in "a/b" "a/b/c" "/a" "/a/b" "a" "a/" "a/b/" "/" "//" "//a" "." ".."; do
+    same "bdirname [$p]" "$(ours bdirname "$p")" "$(ref dirname "$p")"
+done
+for p in "a/b" "/a" "a" "a/" "/a/b/" "/" "//" "" "a//" "." ".." "a/b.txt"; do
+    same "bbasename [$p]" "$(ours bbasename "$p")" "$(ref basename "$p")"
+done
+same "bdirname two paths" "$(ours bdirname a/b c/d | tr '\n' ' ')" "$(ref dirname a/b c/d | tr '\n' ' ')"
+same "bbasename two paths" "$(ours bbasename a/b c/d | tr '\n' ' ')" "$(ref basename a/b c/d | tr '\n' ' ')"
+
+# --- bmkdir vs mkdir ---------------------------------------------------------
+status_is "bmkdir existing directory" "$(status_of mkdir listing)" "$(status_of "$BIN" bmkdir listing)"
+status_is "bmkdir -p nested" "$(status_of mkdir -p mk/ref/deep)" "$(status_of "$BIN" bmkdir -p mk/ours/deep)"
+same "bmkdir -p creates the tree" "$(cd mk/ours && find . -type d | sort)" "$(cd mk/ref && find . -type d | sort)"
+status_is "bmkdir plain" "$(status_of mkdir ladder-ref)" "$(status_of "$BIN" bmkdir ladder-ours)"
+same "bmkdir plain creates one directory" "$( [ -d ladder-ours ] && echo dir)" "$( [ -d ladder-ref ] && echo dir)"
+status_is "bmkdir missing parent" "$(status_of mkdir no/parent/here)" "$(status_of "$BIN" bmkdir no/parent/here)"
+
+# --- brmdir vs rmdir ---------------------------------------------------------
+status_is "brmdir non-empty directory" "$(status_of rmdir tree/inner)" "$(status_of "$BIN" brmdir tree/inner)"
+mkdir -p rmdir-ref rmdir-ours
+status_is "brmdir empty directory" "$(status_of rmdir rmdir-ref)" "$(status_of "$BIN" brmdir rmdir-ours)"
+status_is "brmdir missing path" "$(status_of rmdir no-such-dir)" "$(status_of "$BIN" brmdir no-such-dir)"
+
+# --- btouch vs touch ---------------------------------------------------------
+ref touch new-ref.txt
+ours btouch new-ours.txt
+same "btouch creates a file" "$( [ -f new-ours.txt ] && echo yes || echo no)" "$( [ -f new-ref.txt ] && echo yes || echo no)"
+ref touch -d '2001-02-03 04:05:06' old-ref.txt
+ref touch -d '2001-02-03 04:05:06' old-ours.txt
+ref touch old-ref.txt
+ours btouch old-ours.txt
+same "btouch bumps an existing file's mtime" "$( [ "$(date -r old-ours.txt +%Y)" -gt 2020 ] && echo bumped)" "$( [ "$(date -r old-ref.txt +%Y)" -gt 2020 ] && echo bumped)"
+same "btouch keeps the content" "$(printf 'keep\n' > keep-ours.txt; ours btouch keep-ours.txt; cat keep-ours.txt)" "keep"
+
+# --- brm vs rm ---------------------------------------------------------------
+printf 'x\n' > del-ref.txt
+printf 'x\n' > del-ours.txt
+status_is "brm removes a file" "$(status_of rm del-ref.txt)" "$(status_of "$BIN" brm del-ours.txt)"
+same "brm both files are gone" "$([ -e del-ref.txt ] && echo here || echo gone)" "$([ -e del-ours.txt ] && echo here || echo gone)"
+status_is "brm missing file" "$(status_of rm del-ref.txt)" "$(status_of "$BIN" brm del-ours.txt)"
+status_is "brm -f missing file" "$(status_of rm -f del-ref.txt)" "$(status_of "$BIN" brm -f del-ours.txt)"
+cp -r tree tree-ref; cp -r tree tree-ours
+status_is "brm -r removes a tree" "$(status_of rm -r tree-ref)" "$(status_of "$BIN" brm -r tree-ours)"
+same "brm -r both trees are gone" "$([ -e tree-ref ] && echo here || echo gone)" "$([ -e tree-ours ] && echo here || echo gone)"
+
+# --- bcp vs cp ---------------------------------------------------------------
+ref cp lines.txt copy-ref.txt
+ours bcp lines.txt copy-ours.txt
+same "bcp copies the bytes" "$(cat copy-ours.txt)" "$(cat copy-ref.txt)"
+status_is "bcp refuses a directory without -r" "$(status_of cp tree cp-ref-tree)" "$(status_of "$BIN" bcp tree cp-ours-tree)"
+ref cp -r tree cp-ref-tree
+ours bcp -r tree cp-ours-tree
+same "bcp -r copies the tree" "$(cd cp-ours-tree && find . | sort | while read -r f; do [ -f "$f" ] && printf '%s:%s\n' "$f" "$(cat "$f")" || printf '%s/\n' "$f"; done)" "$(cd cp-ref-tree && find . | sort | while read -r f; do [ -f "$f" ] && printf '%s:%s\n' "$f" "$(cat "$f")" || printf '%s/\n' "$f"; done)"
+mkdir into-ref into-ours
+ref cp lines.txt into-ref
+ours bcp lines.txt into-ours
+same "bcp into a directory uses the source name" "$(ls into-ours)" "$(ls into-ref)"
+status_is "bcp refuses to copy a directory into itself" "$(status_of cp -r tree tree/inner)" "$(status_of "$BIN" bcp -r tree tree/inner)"
+same "bcp into itself leaves the tree alone" "$([ -e tree/inner/tree ] && echo grew || echo same)" "same"
+status_is "bcp missing source" "$(status_of cp no-such.txt x-ref.txt)" "$(status_of "$BIN" bcp no-such.txt x-ours.txt)"
+status_is "bcp unknown flag" "$(status_of cp -Z a b)" "$(status_of "$BIN" bcp -Z a b)"
+
+# --- bmv vs mv ---------------------------------------------------------------
+printf 'm\n' > mv-ref.txt
+printf 'm\n' > mv-ours.txt
+status_is "bmv renames a file" "$(status_of mv mv-ref.txt mv-ref2.txt)" "$(status_of "$BIN" bmv mv-ours.txt mv-ours2.txt)"
+same "bmv content survives" "$(cat mv-ours2.txt 2>/dev/null)" "$(cat mv-ref2.txt 2>/dev/null)"
+mkdir mvdir-ref mvdir-ours
+ref mv mv-ref2.txt mvdir-ref
+ours bmv mv-ours2.txt mvdir-ours
+same "bmv into a directory uses the source name" "$(ls mvdir-ours)" "$(ls mvdir-ref)"
+status_is "bmv missing source" "$(status_of mv no-such.txt y-ref.txt)" "$(status_of "$BIN" bmv no-such.txt y-ours.txt)"
+
+printf 'conformance: %d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

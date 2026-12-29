@@ -1,0 +1,126 @@
+namespace blinux
+
+/// `bcp [-r] <source> <destination>` — copy a file, or a directory tree with `-r`. A destination
+/// that is an existing directory receives the source under its own name, like `cp`.
+pub fn cmd_cp(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let recursive = false
+    let paths: Vec<str> = []
+    for i in 0..args.len() {
+        let a = args[i].clone()
+        if a == "-r" || a == "-R" || a == "--recursive" { recursive = true }
+        else if a == "-f" { }
+        else if a.len() > 0 && a.byte(0) == '-' && a != "-" {
+            err("bcp: unknown flag '${a}'\n")
+            return 2u8
+        } else { paths.push(a) }
+    }
+    if paths.len() != 2 {
+        err("usage: blood-linux bcp [-r] <source> <destination>\n")
+        return 2u8
+    }
+    if copy_path(paths[0].clone(), paths[1].clone(), recursive) { 0u8 } else { 1u8 }
+}
+
+/// `bmv <source> <destination>` — rename a file or directory in one step. A destination that is an
+/// existing directory receives the source under its own name, like `mv`.
+pub fn cmd_mv(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let paths: Vec<str> = []
+    for i in 0..args.len() {
+        let a = args[i].clone()
+        if a.len() > 0 && a.byte(0) == '-' && a != "-" {
+            err("bmv: unknown flag '${a}'\n")
+            return 2u8
+        }
+        paths.push(a)
+    }
+    if paths.len() != 2 {
+        err("usage: blood-linux bmv <source> <destination>\n")
+        return 2u8
+    }
+    let from = paths[0].clone()
+    let to = paths[1].clone()
+    let st = lstat_opt(from)
+    if st is .None {
+        err("bmv: cannot move '${from}': no such file or directory\n")
+        return 1u8
+    }
+    let dest = destination_for(from, to)
+    std.sys.Fs.rename(from, dest) catch { std.sys.IoError { .. } => {
+        err("bmv: cannot move '${from}' to '${dest}'\n")
+        return 1u8
+    } }
+    0u8
+}
+
+/// Copies `from` to `to`: a regular file in one call, a directory tree step by step under `-r`.
+/// Answers `false` after printing the error when any step fails.
+priv fn copy_path(from: str, to: str, recursive: bool) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } {
+    let st = lstat_opt(from)
+    if st is .None {
+        err("bcp: cannot copy '${from}': no such file or directory\n")
+        return false
+    }
+    let target = destination_for(from, to)
+    let kind_of_from = match st {
+        .Some(s) => s.kind,
+        .None => return false,
+    }
+    if kind_of_from is .Symlink {
+        err("bcp: cannot copy '${from}': symbolic links are not followed\n")
+        return false
+    }
+    if kind_of_from is .Dir {
+        if !recursive {
+            err("bcp: cannot copy '${from}': is a directory (use -r)\n")
+            return false
+        }
+        std.sys.Fs.make_dir_all(target) catch { std.sys.IoError { .. } => {
+            err("bcp: cannot create '${target}'\n")
+            return false
+        } }
+        let entries = std.sys.Fs.list(from) catch { std.sys.IoError { .. } => {
+            err("bcp: cannot read '${from}'\n")
+            return false
+        } }
+        let ok = true
+        for i in 0..entries.len() {
+            let child_from = join_path(from, entries[i].name.clone())
+            if !copy_path(child_from, join_path(target, entries[i].name.clone()), recursive) { ok = false }
+        }
+        return ok
+    }
+    try {
+        let _ = std.sys.Fs.copy_file_with(from, target, std.sys.CopyOptions {})?
+        true
+    } catch {
+        std.sys.IoError { .. } => {
+            err("bcp: cannot copy '${from}' to '${target}'\n")
+            false
+        },
+    }
+}
+
+/// Whether `target` is `source` itself or a path under it, which would make a recursive copy
+/// descend into the tree it is writing. Both paths are resolved first so `.`, `..` and an existing
+/// prefix of links cannot hide the overlap.
+priv fn inside_self(source: str, target: str) -> bool needs { std.sys.Fs } {
+    let src = std.sys.Fs.resolve(source) catch { std.sys.IoError { .. } => source.clone() }
+    let dst = std.sys.Fs.resolve(target) catch { std.sys.IoError { .. } => target.clone() }
+    if dst == src { return true }
+    if dst.len() <= src.len() { return false }
+    if dst[0..src.len()] != src { return false }
+    let next = dst.byte(src.len())
+    src.byte(src.len() - 1) == '/' || next == '/'
+}
+
+/// The path `from` lands on when copied or moved to `to`: inside `to` under its own name when
+/// `to` is an existing directory, else `to` itself.
+priv fn destination_for(from: str, to: str) -> str needs { std.sys.Fs } {
+    match lstat_opt(to) {
+        .Some(s) => {
+            if s.kind is .Dir { join_path(to, basename_of(from)) } else { to.clone() }
+        },
+        .None => to.clone(),
+    }
+}
