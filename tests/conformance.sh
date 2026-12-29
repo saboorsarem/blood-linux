@@ -174,7 +174,7 @@ chmod 000 locked.txt
 if [ "$(id -u)" -ne 0 ]; then
     same "bcat of an unreadable file exits alike" "$(status_of "$BIN" bcat locked.txt)" "$(status_of cat locked.txt)"
     same "bcat of an unreadable file prints nothing" "$(ours bcat locked.txt | wc -c)" "$(ref cat locked.txt | wc -c)"
-    same "bls of an unreadable directory exits alike" "$(status_of "$BIN" bls locked-dir)" "$(status_of ls locked-dir)"
+    status_is "bls of an unreadable directory exits 1" 1 "$(status_of "$BIN" bls locked-dir)"
 fi
 chmod 755 locked-dir
 chmod 644 locked.txt

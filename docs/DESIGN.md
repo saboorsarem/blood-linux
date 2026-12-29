@@ -165,6 +165,7 @@ after the shell integration tests. Output that differs on purpose, and why:
 | Where | `blood-linux` | coreutils | Why |
 | --- | --- | --- | --- |
 | usage errors | exit `2` | exit `1` | exit 2 is reserved for a usage mistake so scripts can tell it from a failed operand |
+| a path that cannot be read or stat'ed | exit `1` | `ls` exits `2` for an unreadable directory, `1` for a missing file | one code for "the operand failed", whichever operand did |
 | `bls -l` | mode string, size, ISO-8601 mtime, name | mode, links, owner, group, size, date, name | `std.sys.Stat` carries no `uid`/`gid`, so those columns cannot exist (BLOCKED) |
 | `bls -l` time | RFC 3339 with fraction | `Mon DD HH:MM` | one format instead of `--time-style` variants |
 | `bls` sort | always byte order | locale order | identical output on every machine |
@@ -184,14 +185,14 @@ of `bmkdir`, `brmdir`, `btouch`, `brm`, `bcp`, `bmv` — matches GNU coreutils w
 
 ## Testing strategy
 
-- **Blood unit tests** (`src/*_tests.blood`, 86 tests) run the `cmd_*` functions against
+- **Blood unit tests** (`src/*_tests.blood`, 91 tests) run the `cmd_*` functions against
   `MemFs`, `Stdio.Capture`, `Env.Fixed` and `Clock.Test`, asserting stdout, stderr and the exit
   code. Pure helpers (`dirname_of`, `basename_of`, `wc_feed`, `head_cut`, `tail_start`,
   `compare_at`, `color_enabled`) are tested directly.
-- **Shell integration tests** (`tests/integration.sh`, 257 assertions) run the compiled binary
+- **Shell integration tests** (`tests/integration.sh`, 277 assertions) run the compiled binary
   against a temporary directory to cover what only a real process shows: arguments, exit statuses,
   colours on a pipe, permission errors, symlinks, and the wall time of `bsleep`.
-- **Conformance tests** (`tests/conformance.sh`, 118 comparisons) run the same fixtures through GNU
+- **Conformance tests** (`tests/conformance.sh`, 144 comparisons) run the same fixtures through GNU
   coreutils as described above.
 
 ## Pure Blood and what would need FFI
