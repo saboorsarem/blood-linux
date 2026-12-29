@@ -125,7 +125,7 @@ fi
 
 # --- bls ---------------------------------------------------------------------
 check "bls lists sorted" "$(printf 'a.txt\nb.txt\nbig.txt\nsub')" "$("$BIN" bls "$work/dir")"
-check "bls -a shows dot files" "$(printf '.hidden\na.txt\nb.txt\nbig.txt\nsub')" "$("$BIN" bls -a "$work/dir")"
+check "bls -a shows dot files plus . and .." "$(printf '.\n..\n.hidden\na.txt\nb.txt\nbig.txt\nsub')" "$("$BIN" bls -a "$work/dir")"
 plain="$("$BIN" bls -la "$work/dir")"
 contains "bls -l shows a mode and a name" "-rw" "$plain"
 contains "bls -l shows a raw byte size" "1536" "$plain"
@@ -218,6 +218,32 @@ end=$(date +%s%N)
 elapsed_ms=$(( (end - start) / 1000000 ))
 if [ "$elapsed_ms" -ge 200 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL bsleep 0.25 returned after ${elapsed_ms}ms" >&2; fi
 
+start=$(date +%s%N)
+"$BIN" bsleep 300ms
+end=$(date +%s%N)
+elapsed_ms=$(( (end - start) / 1000000 ))
+if [ "$elapsed_ms" -ge 250 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL bsleep 300ms returned after ${elapsed_ms}ms" >&2; fi
+
+start=$(date +%s%N)
+"$BIN" bsleep 0.2s
+end=$(date +%s%N)
+elapsed_ms=$(( (end - start) / 1000000 ))
+if [ "$elapsed_ms" -ge 150 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL bsleep 0.2s returned after ${elapsed_ms}ms" >&2; fi
+
+for bad in 5w 1S 1h30m ms -1s 1.2.3; do
+  set +e
+  "$BIN" bsleep "$bad" >/dev/null 2>"$work/err.txt"
+  status=$?
+  set -e
+  check_status "bsleep rejects '$bad'" 2 "$status"
+  check "bsleep message for '$bad'" "bsleep: '$bad': not a number of seconds" "$(cat "$work/err.txt")"
+done
+set +e
+"$BIN" bsleep 1ms
+status=$?
+set -e
+check_status "bsleep accepts a millisecond suffix" 0 "$status"
+
 set +e
 "$BIN" bsleep soon >/dev/null 2>"$work/err.txt"
 status=$?
@@ -266,6 +292,41 @@ status=$?
 set -e
 check_status "bls -- treats a flag-looking name as a path" 1 "$status"
 check "bls -- error message" "bls: cannot access '-l'" "$(cat "$work/err.txt")"
+
+# --- inode column, sort keys and colour precedence ---------------------------
+inode_line=$("$BIN" bls -li "$work/dir/a.txt")
+case "$inode_line" in
+  *" -rw-r--r-- "*a.txt*) pass=$((pass + 1)) ;;
+  *) fail=$((fail + 1)); echo "FAIL bls -li lacks an inode column: $inode_line" >&2 ;;
+esac
+inode_number=$(printf '%s' "$inode_line" | awk '{print $1}')
+case "$inode_number" in
+  ''|*[!0-9]*) fail=$((fail + 1)); echo "FAIL bls -li first column is not a number: $inode_line" >&2 ;;
+  *) pass=$((pass + 1)) ;;
+esac
+
+mkdir -p "$work/sort"
+printf 'aaa'  > "$work/sort/a.txt"
+printf 'bbbb' > "$work/sort/b.txt"
+printf 'c'    > "$work/sort/c.txt"
+touch -d '2020-01-01 00:00:00Z' "$work/sort/a.txt"
+touch -d '2021-01-01 00:00:00Z' "$work/sort/b.txt"
+touch -d '2022-01-01 00:00:00Z' "$work/sort/c.txt"
+check "bls -S sorts by size, largest first" "$(printf 'b.txt\na.txt\nc.txt')" "$("$BIN" bls -S "$work/sort")"
+check "bls -Sr sorts by size, smallest first" "$(printf 'c.txt\na.txt\nb.txt')" "$("$BIN" bls -Sr "$work/sort")"
+check "bls -t sorts by mtime, newest first" "$(printf 'c.txt\nb.txt\na.txt')" "$("$BIN" bls -t "$work/sort")"
+check "bls -tr sorts by mtime, oldest first" "$(printf 'a.txt\nb.txt\nc.txt')" "$("$BIN" bls -tr "$work/sort")"
+check "bls --sort=size matches -S" "$("$BIN" bls -S "$work/sort")" "$("$BIN" bls --sort=size "$work/sort")"
+check "bls -r reverses name order" "$(printf 'c.txt\nb.txt\na.txt')" "$("$BIN" bls -r "$work/sort")"
+
+forced_color=$(FORCE_COLOR=1 "$BIN" bls --color=auto "$work/dir")
+contains "FORCE_COLOR paints a pipe" $'\033[34msub\033[0m' "$forced_color"
+no_color_wins=$(NO_COLOR=1 FORCE_COLOR=1 "$BIN" bls --color=auto "$work/dir")
+lacks "NO_COLOR wins over FORCE_COLOR" $'\033' "$no_color_wins"
+never_wins=$(FORCE_COLOR=1 "$BIN" bls --color=never "$work/dir")
+lacks "--color=never beats FORCE_COLOR" $'\033' "$never_wins"
+always_color=$(NO_COLOR=1 "$BIN" bls --color "$work/dir")
+contains "--color=always beats NO_COLOR" $'\033[34msub\033[0m' "$always_color"
 
 # --- large files and early-closed output -------------------------------------
 head -c 3000000 /dev/zero | tr '\0' 'z' > "$work/big.bin"

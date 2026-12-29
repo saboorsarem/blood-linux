@@ -108,3 +108,57 @@ test "buname field selection" {
     assert !uname_wants(["-s"], 'r')
     assert !uname_wants(["sr"], 'r')
 }
+
+test "bls: -i, -t, -S and -r, short and long" {
+    let a = parse_ls_args(["-li"])
+    assert a.long && a.inode
+    assert parse_ls_args(["--inode"]).inode
+    assert parse_ls_args(["-t"]).sort is .Time
+    assert parse_ls_args(["-S"]).sort is .Size
+    assert parse_ls_args(["-lS"]).sort is .Size
+    assert parse_ls_args(["--sort=time"]).sort is .Time
+    assert parse_ls_args(["--sort=size"]).sort is .Size
+    assert parse_ls_args(["--sort=name"]).sort is .Name
+    assert parse_ls_args(["--sort=bogus"]).sort is .Name
+    assert parse_ls_args(["x"]).sort is .Name
+    assert parse_ls_args(["-r"]).reverse
+    assert parse_ls_args(["--reverse"]).reverse
+    assert !parse_ls_args(["-l"]).reverse
+}
+
+test "parent_path walks up one directory" {
+    assert parent_path("/a/b") == "/a"
+    assert parent_path("a/b") == "a"
+    assert parent_path("/a") == "/"
+    assert parent_path("a") == "."
+    assert parent_path("/") == "/"
+    assert parent_path(".") == "."
+    assert parent_path("./x") == "."
+    assert parent_path("/a/b/") == "/a"
+    assert parent_path("a/b/") == "a"
+}
+
+test "parse_duration_ns reads unit suffixes" {
+    assert parse_duration_ns("500ms") is .Some(500000000u64)
+    assert parse_duration_ns("1s") is .Some(1000000000u64)
+    assert parse_duration_ns("2m") is .Some(120000000000u64)
+    assert parse_duration_ns("1h") is .Some(3600000000000u64)
+    assert parse_duration_ns("1d") is .Some(86400000000000u64)
+    assert parse_duration_ns("1.5s") is .Some(1500000000u64)
+    assert parse_duration_ns("0.5m") is .Some(30000000000u64)
+    assert parse_duration_ns("250ms") is .Some(250000000u64)
+    assert parse_duration_ns("1 ms") is .None
+}
+
+test "parse_duration_ns rejects unknown units and bad numbers" {
+    assert parse_duration_ns("500us") is .None
+    assert parse_duration_ns("5w") is .None
+    assert parse_duration_ns("ms") is .None
+    assert parse_duration_ns("1S") is .None
+    assert parse_duration_ns("1.2.3s") is .None
+    assert parse_duration_ns("-1s") is .None
+    assert parse_duration_ns("1h30m") is .None
+    assert parse_duration_ns("999999999999d") is .None
+    assert unit_factor_ns("ms") is .Some(1000000u64)
+    assert unit_factor_ns("w") is .None
+}

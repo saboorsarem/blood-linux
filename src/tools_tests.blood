@@ -182,7 +182,7 @@ test "bls lists a directory sorted, hiding dot files without -a" {
         assert std.sys.Stdio.Capture.stdout_text()? == "a.txt\nb.txt\n"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_ls(["-a", "/d"]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == ".hidden\na.txt\nb.txt\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == ".\n..\n.hidden\na.txt\nb.txt\n"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_ls(["-l", "/d"]) == 0u8
         let long = std.sys.Stdio.Capture.stdout_text()?
@@ -371,4 +371,92 @@ test "bcat streams a large file in full" {
         assert text[0..3] == "AAA"
         assert text[40252..40255] == "BBB"
     }
+}
+
+test "bls -i prints an inode column before the mode" {
+    let st: std.sys.Stat = std.sys.Stat {
+        kind: .File, len: 7u64, modified: std.time.Timestamp { ns: 0 },
+        inode: 42u64, mode: 0o100644u16,
+    }
+    let plain: LsArgs = parse_ls_args(["-l"])
+    let with_ino: LsArgs = parse_ls_args(["-li"])
+    assert !format_line("f", st, plain).contains(" 42 ")
+    let line = format_line("f", st, with_ino)
+    assert line.starts_with("      42 -rw-r--r--")
+    assert line.ends_with(" f")
+}
+
+test "bls -S sorts by size, -t by mtime, and -r reverses either" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d")?
+        std.sys.write_text("/d/a.txt", "aaa")?
+        std.sys.write_text("/d/b.txt", "bbbb")?
+        std.sys.write_text("/d/c.txt", "c")?
+        assert cmd_ls(["-S", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "b.txt\na.txt\nc.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-Sr", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "c.txt\na.txt\nb.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-t", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "c.txt\nb.txt\na.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-tr", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a.txt\nb.txt\nc.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["--sort=size", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "b.txt\na.txt\nc.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-r", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "c.txt\nb.txt\na.txt\n"
+    }
+}
+
+test "bls -a includes . and .. but -R never descends into them" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("/d")?
+        std.sys.Fs.create_dir("/d/sub")?
+        std.sys.write_text("/d/sub/inner.txt", "i")?
+        assert cmd_ls(["-a", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ".\n..\nsub\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-aR", "/d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == ".\n..\nsub\n\n/d/sub:\n.\n..\ninner.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_ls(["-l", "/d/.."]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("d")
+    }
+}
+
+test "colour policy: FORCE_COLOR paints a pipe and NO_COLOR wins over it" {
+    let forced: std.sys.EnvMap = std.sys.EnvMap.from([("FORCE_COLOR", "1")])?
+    provide { std.sys.Env.Fixed(move forced), std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.set_tty(false)
+        assert color_enabled(.Auto)
+        assert color_enabled(.Always)
+        assert !color_enabled(.Never)
+    }
+    let both: std.sys.EnvMap = std.sys.EnvMap.from([("FORCE_COLOR", "1"), ("NO_COLOR", "1")])?
+    provide { std.sys.Env.Fixed(move both), std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.set_tty(true)
+        assert !color_enabled(.Auto)
+        assert color_enabled(.Always)
+    }
+    let zero: std.sys.EnvMap = std.sys.EnvMap.from([("FORCE_COLOR", "0")])?
+    provide { std.sys.Env.Fixed(move zero), std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.set_tty(false)
+        assert !color_enabled(.Auto)
+    }
+    let empty: std.sys.EnvMap = std.sys.EnvMap.empty()
+    provide { std.sys.Env.Fixed(move empty), std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.set_tty(false)
+        assert !color_enabled(.Auto)
+        std.sys.Stdio.Capture.set_tty(true)
+        assert color_enabled(.Auto)
+    }
+    assert force_color(.Some("1"))
+    assert force_color(.Some("yes"))
+    assert !force_color(.Some("0"))
+    assert !force_color(.Some(""))
+    assert !force_color(.None)
 }
