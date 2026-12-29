@@ -2,6 +2,8 @@ namespace blinux
 
 /// `bls` — list a directory or name a file.
 /// `-l` details, `-a` dot files, `-h` human sizes, `-R` recursive, `--color` ANSI colours.
+/// Symbolic links are never followed: `-l` shows `name -> target`, and `-R` does not descend
+/// into a link, so a link loop cannot trap the listing.
 pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let a = parse_ls_args(args)
     a.paint = color_enabled(a.color)
@@ -19,7 +21,8 @@ pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio 
     if failed { 1u8 } else { 0u8 }
 }
 
-/// Lists one path: a file is named directly, a directory is listed and, with `-R`, descended into.
+/// Lists one path: a file (or symlink) is named directly, a directory is listed and, with `-R`,
+/// descended into. A symlink is never descended into, whatever it points at.
 priv fn visit_path(path: str, opts: LsArgs, header: bool) -> bool
     needs { std.sys.Fs, std.sys.Stdio } {
     let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => {
@@ -30,7 +33,7 @@ priv fn visit_path(path: str, opts: LsArgs, header: bool) -> bool
         if header { out("${path}:\n") }
         return list_dir(path, opts)
     }
-    out("${format_line(path, st, opts)}\n")
+    out("${format_line(with_link_target(path, st, path), st, opts)}\n")
     true
 }
 
@@ -54,7 +57,7 @@ priv fn list_dir(path: str, opts: LsArgs) -> bool needs { std.sys.Fs, std.sys.St
             failed = true
             continue
         } }
-        out("${format_line(name, st, opts)}\n")
+        out("${format_line(with_link_target(name, st, full), st, opts)}\n")
         if opts.recursive && st.kind is .Dir { subdirs.push(full.clone()) }
     }
     for d in subdirs {
@@ -73,10 +76,36 @@ pub fn color_enabled(mode: std.sys.ColorMode) -> bool needs { std.sys.Env, std.s
     std.sys.Stdio.is_tty(1i32)
 }
 
-/// One listing line: the bare name, or the `-l` columns (mode, size, mtime, name) with the size
+/// Whether `path` resolves to something that exists, following symbolic links. A dangling link
+/// answers `false`.
+pub fn resolves(path: str) -> bool needs { std.sys.Fs } {
+    let r = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => return false }
+    r.len() > 0
+}
+
+/// The target of a symbolic link, `None` when the link cannot be read.
+pub fn read_link_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let target = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => return .None }
+    .Some(target)
+}
+
+/// The label for a listing entry: a symlink gains ` -> target`, and ` (broken)` when the target
+/// does not exist. Any other kind keeps its name.
+pub fn with_link_target(name: str, st: std.sys.Stat, path: str) -> str needs { std.sys.Fs } {
+    if !(st.kind is .Symlink) { return name.clone() }
+    match read_link_opt(path) {
+        .Some(target) => {
+            let mark = if resolves(path) { "" } else { " (broken)" }
+            "${name} -> ${target}${mark}"
+        },
+        .None => name.clone(),
+    }
+}
+
+/// One listing line: the bare label, or the `-l` columns (mode, size, mtime, name) with the size
 /// in bytes or, with `-h`, in the shortest unit that fits.
-pub fn format_line(name: str, st: std.sys.Stat, opts: LsArgs) -> str {
-    let shown = if opts.paint { paint_name(name, st) } else { name.clone() }
+pub fn format_line(label: str, st: std.sys.Stat, opts: LsArgs) -> str {
+    let shown = if opts.paint { paint_name(label, st) } else { label.clone() }
     if !opts.long { return shown }
     let mode = mode_string(st.mode)
     let letter = kind_letter(st.kind)
@@ -86,7 +115,7 @@ pub fn format_line(name: str, st: std.sys.Stat, opts: LsArgs) -> str {
     "${pad_right(kinded, 11)} ${pad_left(size, 9)} ${when} ${shown.clone()}"
 }
 
-/// Wraps a name in the ANSI colour for its kind; names without a colour are returned unchanged.
+/// Wraps a label in the ANSI colour for its kind; entries without a colour are left unchanged.
 pub fn paint_name(name: str, st: std.sys.Stat) -> str {
     let code = ansi_code(st)
     if code.len() == 0 { return name.clone() }

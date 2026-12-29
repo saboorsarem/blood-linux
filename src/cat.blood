@@ -1,6 +1,8 @@
 namespace blinux
 
 /// `bcat` — print file contents to standard output, or copy standard input when no file is named.
+/// Files are streamed in chunks through `std.sys.Fs.read_some`, so a large file is never held in
+/// memory whole. A `-` operand stands for standard input.
 pub fn cmd_cat(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if args.len() == 0 { return cat_stdin() }
     let failed = false
@@ -10,15 +12,7 @@ pub fn cmd_cat(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             if !copy_stdin() { failed = true }
             continue
         }
-        let raw = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => {
-            err("bcat: ${path}: cannot read\n")
-            failed = true
-            continue
-        } }
-        std.sys.Stdio.write_out_or_broken_pipe(raw.view_of()) catch { std.sys.IoError { .. } => {
-            failed = true
-            continue
-        } }
+        if !copy_file(path) { failed = true }
     }
     if failed { 1u8 } else { 0u8 }
 }
@@ -28,19 +22,43 @@ priv fn cat_stdin() -> u8 needs { std.sys.Stdio } {
     if copy_stdin() { 0u8 } else { 1u8 }
 }
 
-/// Copies standard input to standard output one read at a time; `false` when a read or write
-/// failed.
+/// Streams one file to standard output. `false` when the file could not be opened or read; a
+/// closed output stream stops the copy without complaint.
+priv fn copy_file(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => {
+        err("bcat: cannot read '${path}'\n")
+        return false
+    } }
+    let ok = true
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Fs.read_some(fd, mut chunk) catch { std.sys.IoError { .. } => {
+            err("bcat: cannot read '${path}'\n")
+            ok = false
+            break
+        } }
+        if n == 0u64 { break }
+        if !write_chunk(chunk.view_of()) { break }
+    }
+    std.sys.Fs.close_quiet(move fd)
+    ok
+}
+
+/// Copies standard input to standard output one read at a time; `false` when a read failed.
 priv fn copy_stdin() -> bool needs { std.sys.Stdio } {
     loop {
         let chunk = std.bytes.Bytes.new()
         let n = std.sys.Stdio.read_in(mut chunk) catch { std.sys.IoError { .. } => {
-            err("bcat: <stdin>: cannot read\n")
+            err("bcat: cannot read '<stdin>'\n")
             return false
         } }
         if n == 0u64 { return true }
-        std.sys.Stdio.write_out_or_broken_pipe(chunk.view_of()) catch { std.sys.IoError { .. } => {
-            return false
-        } }
+        if !write_chunk(chunk.view_of()) { return true }
     }
     true
+}
+
+/// Writes one chunk to standard output; `false` when the stream is closed on the other end.
+priv fn write_chunk(bytes: [u8]) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out_or_broken_pipe(bytes) catch { std.sys.IoError { .. } => false }
 }
