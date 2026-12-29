@@ -84,12 +84,16 @@ there.
 fails — needs a way to tell `EXDEV` from another failure, which `std.sys.IoError` currently does not
 distinguish.
 
-### B9 — `bmv`/`bcp` `-n` and `-i` look at the destination only
+### B9 — `bmv`/`bcp` `-i`/`-n` and `-v` wording
 
 `bmv -n a b` and `bcp -n a b` refuse to replace an existing destination (`bmv: not replacing 'b'`,
 exit 1 — the move or copy did not happen), and `-i` asks first (`bmv: overwrite 'b'? ` on standard
-error, `y`/`Y` to go ahead). The check is on the destination named on the command line: for a
-recursive `bcp -r` into an existing tree, files inside the tree are replaced without asking.
+error, `y`/`Y` to go ahead). Inside a `bcp -r` walk every file is checked too: `-n` skips an
+existing file quietly like `cp -n`, `-i` asks per file. Declining inside a tree still exits 0.
+
+The verbose output is ours, not GNU's wording (`removed 'x'`, `copied 'a' -> 'b'`,
+`renamed 'a' -> 'b'`, where GNU `cp -v` prints `'a' -> 'b'` without the verb), and `brm -v` names
+each removed directory rather than walking the tree with one line per file as `rm -rv` does.
 
 ### B10 — `bcp` does not preserve times or directory modes
 
@@ -103,12 +107,13 @@ See B7: `bcp link dest` exits 1 with `bcp: cannot copy 'link': symbolic links ar
 Inside a `-r` tree the same refusal happens, and the rest of the tree still copies (the command
 exits 1 at the end).
 
-### B12 — `bhead`/`btail` have no `-q`, `-v` or `-z`
+### B12 — `bhead`/`btail` flags that are still missing
 
-Lines and bytes, plain and signed counts, and several operands all work: `-n N`, `-n -N`,
-`-n +N`, `-c N`, `-c -N`, `-c +N`, the attached and long forms (`-nN`, `-n-N`, `--lines=N`), and
-`==> name <==` headers for two or more files. What is missing is the `-q`/`-v` header control and
-`-z` (NUL-terminated lines).
+Lines and bytes, plain and signed counts, several operands, header control and NUL records all
+work: `-n N`, `-n -N`, `-n +N`, `-c N`, `-c -N`, `-c +N`, the attached and long forms (`-nN`,
+`-n-N`, `--lines=N`), `==> name <==` headers (`-q`, `-v`), and `-z` for NUL-terminated records.
+What is still missing is `--follow` (`tail -f`) and `-s` (sleep interval): following a file needs
+a polling loop over a clock the tool does not own.
 
 ### B13 — `btail` still reads its whole input
 

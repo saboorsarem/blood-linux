@@ -24,18 +24,22 @@ Shipped in v0.1.0:
 - `bhead`/`btail` with several operands (`==> name <==` headers, a blank line between files, no
   header for a file that could not be opened) and signed counts: `-n -N` all but the last `N`
   lines (`-c -N` bytes), `-n +N` from line `N` (`-c +N` bytes).
-- `bmv`/`bcp` with `-i` (ask before replacing) and `-n` (never replace), and `--` to end flags in
-  every path-taking tool.
+- `bmv`/`bcp` with `-i` (ask before replacing) and `-n` (never replace) — checked per file inside a
+  `bcp -r` walk too — `-v` on `brm`, `bcp` and `bmv`, and `--` to end flags in every path-taking
+  tool.
+- `bhead`/`btail -q` (never a header), `-v` (always one) and `-z` (NUL-terminated records).
 - CI on `ubuntu-latest`: `blood check`, `blood lint src/` with zero findings, Blood unit tests,
-  native x86_64 build, shell integration assertions and a coreutils conformance run.
+  native x86_64 build, shell integration assertions and a coreutils conformance run that also
+  covers odd file names (spaces, quotes, a leading dash, a hidden name), symlinks and
+  permission-denied paths.
 
 What is left in this phase, all doable with what Blood 0.0.26 already exposes:
 
 | Item | Why | Where |
 | --- | --- | --- |
-| `bhead`/`btail -q` / `-v` / `-z` | header and NUL-terminated modes (BUGS B12) | `src/head.blood`, `src/args.blood` |
-| `bcp -r` per-file `-i` / `-n` | the check is on the destination only today (BUGS B9) | `src/moveops.blood` |
-| grow the conformance harness to every tool | each new check is a bug that cannot come back | `tests/conformance.sh` |
+| `bhead`/`btail --follow` / `-s` | `tail -f` needs a polling loop over a clock the tool does not own (BUGS B12) | `src/head.blood` |
+| `brm -rv` per-file listing | `brm -v` names the tree, not each file inside it (BUGS B9) | `src/fsops.blood` |
+| grow the conformance harness further | each new check is a bug that cannot come back | `tests/conformance.sh` |
 
 Exit criterion: no `OPEN` item left in [BUGS.md](BUGS.md) for the existing tools except those
 blocked by the standard library.

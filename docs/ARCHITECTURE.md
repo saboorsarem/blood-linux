@@ -15,7 +15,7 @@
 | `src/echo.blood` | `becho`: words joined with single spaces |
 | `src/stat.blood` | `bstat`: the `key: value` lines, kind names and octal modes |
 | `src/wc.blood` | `bwc`: chunked line, word and byte counting |
-| `src/head.blood` | `bhead` / `btail`: streaming line and byte slicing (`head_span`, `head_stop`, `trim_tail`, `drop_cut`, `keep_from`, `tail_start`), signed counts, multiple files with `==> name <==` headers |
+| `src/head.blood` | `bhead` / `btail`: streaming line and byte slicing with a delimiter parameter (`head_span`, `head_stop`, `trim_tail`, `drop_cut`, `keep_from`, `tail_start`, `count_delims`), signed counts, multiple files, `-q`/`-v` headers and `-z` NUL records |
 | `src/fsops.blood` | `bmkdir`, `brmdir`, `btouch`, `brm`: create, remove and touch paths |
 | `src/moveops.blood` | `bcp`, `bmv`: rename, file copy through `copy_file_with`, a recursive tree copy guarded against copying a directory into itself |
 | `src/paths.blood` | `bdirname`, `bbasename` and the pure `dirname_of`/`basename_of` helpers |

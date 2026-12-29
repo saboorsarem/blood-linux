@@ -115,8 +115,8 @@ executable files (`*`), but a fifo (`|`) or a socket (`=`) cannot be told from a
   does not distinguish `EXDEV` yet, so the fallback cannot be told apart from a permission error.
 - `bcp` preserves a regular file's permission bits (`CopyMode.Preserve`), but not modification
   times, and a directory made by `bcp -r` gets the default mode.
-- `bhead`/`btail` have no `-q`, `-v` or `-z`; `bcp -r` replaces files inside a tree without asking
-  even with `-i`/`-n` (the check is on the destination operand only).
+- `bhead`/`btail` have no `--follow` or `-s`; `brm -v` names the tree it removed rather than each
+  file inside it, and the `-v` wording (`copied 'a' -> 'b'`) is ours rather than GNU's.
 - `bhead`/`btail` take several operands, signed counts and stream: `head` stops at its limit,
   `tail` keeps only its tail (and `-n +N` stops early). `bcat` and `bwc` stream.
 
@@ -145,6 +145,22 @@ Seven more tools, same dispatch model, same `tool: reason 'path'` errors and 0/1
   input so several prompts see successive lines.
 - **`bls -d` and `-F`** — `-d` names the operand itself (`name_self`), `-F` appends `/`, `@` or
   `*` (`classify_mark`, `classify`) before any ` -> target` suffix.
+
+## Added in the phase-0 finish pass
+
+- **`bhead`/`btail -q` / `-v` / `-z`** — `-q` never prints a `==> name <==` header, `-v` prints one
+  even for a single file, `-z` makes NUL the record delimiter. Every counting and slicing helper
+  now takes the delimiter as a parameter (`head_stop`, `head_span`, `tail_start`, `trim_tail`,
+  `drop_cut`, `count_delims`), so `-z -n 2`, `-z -n -1` and `-z -n +2` work like their newline
+  forms.
+- **`brm -v`** — prints `removed 'path'` for each path that went; **`bcp -v`** prints
+  `copied 'from' -> 'to'` per file; **`bmv -v`** prints `renamed 'from' -> 'to'`.
+- **Per-file `-i` / `-n` inside `bcp -r`** — `-n` skips an existing file quietly (as `cp -n` does),
+  `-i` asks per file with `bcp: overwrite 'path'? `; the "not replacing" refusal stays for the
+  destination named on the command line.
+- **Conformance widened** — odd names (spaces, a quote, a leading dash, a hidden name), symlinks
+  (including a dangling one), an empty directory, a missing path, and permission-denied files and
+  directories, where the runner is not root.
 
 ## Added in the phase-0 completion pass
 

@@ -19,14 +19,14 @@ One binary, one subcommand per tool. `blood-linux <tool> --help` prints that too
 | `blood-linux becho [-n] [text...]` | print arguments joined by spaces, `-n` omits the newline |
 | `blood-linux bstat <file...>` | kind, size, mode, inode, links, device, mtime and ctime |
 | `blood-linux bwc [-l] [-w] [-c] [file...]` | count lines, words and bytes (standard input when no file is named) |
-| `blood-linux bhead [-n N] [-c N] [file...]` | print the first N lines (default 10) or the first N bytes, streaming and stopping at the limit; `-n -N` prints all but the last N lines, several files get `==> name <==` headers |
-| `blood-linux btail [-n N] [-c N] [file...]` | print the last N lines (default 10) or the last N bytes, holding only the tail in memory; `-n +N` starts at line N, several files get headers |
+| `blood-linux bhead [-n N] [-c N] [-qvz] [file...]` | print the first N lines (default 10) or the first N bytes, streaming and stopping at the limit; `-n -N` prints all but the last N lines, several files get `==> name <==` headers (`-q` never, `-v` always), `-z` counts NUL-separated records |
+| `blood-linux btail [-n N] [-c N] [-qvz] [file...]` | print the last N lines (default 10) or the last N bytes, holding only the tail in memory; `-n +N` starts at line N, headers as for `bhead`, `-z` for NUL records |
 | `blood-linux bmkdir [-p] <directory>...` | create directories; `-p` makes missing parents and accepts an existing directory |
 | `blood-linux brmdir <directory>...` | remove empty directories |
 | `blood-linux btouch <file>...` | create an empty file, or set an existing file's times to now |
-| `blood-linux brm [-f] [-i] [-r] <path>...` | remove files; `-f` ignores missing paths, `-i` asks first, `-r` removes trees |
-| `blood-linux bcp [-r] [-i] [-n] <source> <destination>` | copy a file, or a directory tree with `-r`; a destination directory receives the source under its name; `-n` never replaces, `-i` asks first |
-| `blood-linux bmv [-i] [-n] <source> <destination>` | rename a file or directory in one step; a destination directory receives the source under its name; `-n` never replaces, `-i` asks first |
+| `blood-linux brm [-f] [-i] [-r] [-v] <path>...` | remove files; `-f` ignores missing paths, `-i` asks first, `-r` removes trees, `-v` prints `removed 'path'` |
+| `blood-linux bcp [-r] [-i] [-n] [-v] <source> <destination>` | copy a file, or a directory tree with `-r`; a destination directory receives the source under its name; `-n` never replaces, `-i` asks first (per file inside a tree), `-v` names each copy |
+| `blood-linux bmv [-i] [-n] [-v] <source> <destination>` | rename a file or directory in one step; a destination directory receives the source under its name; `-n` never replaces, `-i` asks first, `-v` names the rename |
 | `blood-linux bdirname <path>...` | the directory part of each path (`a/b` → `a`, `name` → `.`, `/a` → `/`) |
 | `blood-linux bbasename <path>...` | the last component of each path (trailing slashes ignored) |
 | `blood-linux benv [name...]` | environment as sorted `NAME=VALUE` lines, optionally narrowed to names |
@@ -76,6 +76,9 @@ blood-linux btail -n +50 log.txt       # from line 50 on (-c +50: from byte 50)
 blood-linux bhead -n 1 a.txt b.txt     # ==> a.txt <== / ==> b.txt <== headers
 blood-linux bmv -n new.txt old.txt     # never replace old.txt; -i asks first
 blood-linux bstat -- ./-odd-name.txt   # -- ends flags, so a leading dash is a file name
+blood-linux bhead -q -n 1 a.txt b.txt  # -q: no ==> headers, -v: headers even for one file
+blood-linux bhead -z -n 2 list.nul     # -z: NUL-terminated records instead of newlines
+blood-linux brm -v old.log             # prints removed 'old.log' (bcp -v / bmv -v too)
 blood-linux bmkdir -p build/out
 blood-linux brmdir build/out
 blood-linux btouch stamp.txt          # create, or bump mtime
@@ -222,7 +225,8 @@ bash tests/integration.sh dist/blood-linux
   counterpart (`bls`/`ls`, `bcat`/`cat`, `bwc`/`wc`, `bhead`/`head`, `btail`/`tail`, `becho`/`echo`,
   `bmkdir`/`mkdir`, `brmdir`/`rmdir`, `btouch`/`touch`, `brm`/`rm`, `bcp`/`cp`, `bmv`/`mv`,
   `bdirname`/`dirname`, `bbasename`/`basename`) on the same fixtures and require the same output —
-  118 comparisons in all.
+  144 comparisons in all, including odd file names (spaces, a quote, a leading dash, a hidden
+  name), symlinks, empty directories and permission-denied paths.
   The places where the output differs on purpose are listed in
   [docs/DESIGN.md](docs/DESIGN.md#conformance-with-coreutils).
 
@@ -248,15 +252,16 @@ native Linux x86_64 build, the integration tests and the coreutils conformance t
   fraction digits; an interrupted sleep is not reported.
 - `bls` has no block column (`-s`), and `-F` marks fifos and sockets with nothing because
   `std.sys.FileKind` folds both into `Other`; `-R` does not descend into a symlinked directory.
-- `bwc` counts newline bytes as lines, like `wc`; `bhead`/`btail` accept `-c N` bytes and signed
-  counts (`-n -N`, `-n +N`) and print `==> name <==` headers for several files, but have no `-q`,
-  `-v` or `-z`; `btail` must read to the end of its input, though it keeps only the tail.
+- `bwc` counts newline bytes as lines, like `wc`; `bhead`/`btail` accept `-c N` bytes, signed
+  counts (`-n -N`, `-n +N`), `-q`/`-v` header control and `-z` NUL records, but no `--follow` or
+  `-s`; `btail` must read to the end of its input, though it keeps only the tail.
 - `brm -i` reads its answer a byte at a time from standard input; an input that ends before an
   answer is treated as "no".
 - `bcp` refuses a symbolic link rather than following or recreating it, does not copy modification
   times, and `bmv` is a single `rename(2)`: moving across two filesystems fails instead of falling
-  back to copy-and-delete. `-i` and `-n` check the destination named on the command line; inside a
-  `bcp -r` tree, files are replaced without asking.
+  back to copy-and-delete. `-i`/`-n` check the destination named on the command line and, inside a
+  `bcp -r` tree, each file (`-n` skips quietly there, `-i` asks per file). `brm -v` names the tree
+  it removed rather than each file in it, and the `-v` wording is our own.
 - Colour precedence for `--color=auto`: `NO_COLOR` set and non-empty disables colour and wins over
   `FORCE_COLOR` and `CLICOLOR_FORCE`; either of those set to anything but `0` enables colour; then
   stdout must be a terminal. `--color=never` and `--color=always` override both variables.

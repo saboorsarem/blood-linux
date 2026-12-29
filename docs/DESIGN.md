@@ -142,7 +142,16 @@ The tools never follow a symbolic link to do something to it or through it:
   `N - 1` lines (or bytes) with `head_stop` and copies the rest untouched.
 - Several operands get GNU's `==> name <==` header, separated by a blank line, and only for the
   sources that opened — a missing file prints its error and no header. One operand prints no
-  header at all, and `-` is labelled `standard input`.
+  header at all, and `-` is labelled `standard input`. `-q` turns headers off whatever the operand
+  count, `-v` turns them on for a single file too.
+- `-z` makes the line delimiter NUL instead of newline: every counting and slicing helper takes the
+  delimiter as a parameter (`head_stop`, `head_span`, `tail_start`, `trim_tail`, `drop_cut`,
+  `count_delims`), so `-z -n 2`, `-z -n -1` and `-z -n +2` work like their newline forms.
+- `brm -v` prints `removed 'path'` for each path that went; `bcp -v` prints
+  `copied 'from' -> 'to'` per file; `bmv -v` prints `renamed 'from' -> 'to'`.
+- Inside a `bcp -r` walk, `-n` skips an existing file quietly (as `cp -n` does) while `-i` asks per
+  file with `bcp: overwrite 'path'? `; the "not replacing" refusal is kept for the destination
+  named on the command line.
 - `bls -l` stats each entry once, and only the fields `std.sys.Stat` carries.
 - Measured on a 30 MB, 4-million-line file: `bhead -n 1` peaks at about 2 MB of resident memory
   where the earlier read-it-all version peaked at about 62 MB, and `btail -n 1` stays at about
