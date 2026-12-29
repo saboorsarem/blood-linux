@@ -63,13 +63,13 @@ pub fn is_tool(name: str) -> bool {
 
 /// The one-line usage text for a tool, printed by `blood-linux <tool> --help`.
 pub fn tool_usage(tool: str) -> str {
-    if tool == "bls" { return "usage: blood-linux bls [-l] [-a] [-h] [-R] [--color[=auto|never|always]] [path...]\n" }
+    if tool == "bls" { return "usage: blood-linux bls [-l] [-a] [-h] [-i] [-R] [-t|-S|-r] [--sort=name|time|size] [--color[=auto|never|always]] [path...]\n" }
     if tool == "bcat" { return "usage: blood-linux bcat [file...]   (no file reads standard input)\n" }
     if tool == "becho" { return "usage: blood-linux becho [-n] [text...]\n" }
     if tool == "bstat" { return "usage: blood-linux bstat <file...>\n" }
     if tool == "benv" { return "usage: blood-linux benv [name...]   (exits 1 when a named variable is unset)\n" }
     if tool == "buname" { return "usage: blood-linux buname [-snrvm] [-a]\n" }
-    if tool == "bsleep" { return "usage: blood-linux bsleep <seconds>[.<fraction>]\n" }
+    if tool == "bsleep" { return "usage: blood-linux bsleep <number>[ms|s|m|h|d]\n" }
     if tool == "btrue" { return "usage: blood-linux btrue   (exit 0)\n" }
     if tool == "bfalse" { return "usage: blood-linux bfalse   (exit 1)\n" }
     "usage: blood-linux <tool> [args...]\n"
@@ -80,10 +80,13 @@ pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
     out(tool_usage(tool))
     if tool == "bls" {
         out("  -l  long form: mode, size, mtime\n")
-        out("  -a  include dot files\n")
+        out("  -a  include dot files, . and ..\n")
         out("  -h  human-readable sizes with -l\n")
-        out("  -R  recurse into subdirectories\n")
-        out("  --color  ANSI colours (--color=auto only on a terminal)\n")
+        out("  -i  inode column with -l\n")
+        out("  -R  recurse into subdirectories (never into a symlink)\n")
+        out("  -t  sort newest first   -S  sort largest first   -r  reverse\n")
+        out("  --sort=name|time|size  long form of the sort key\n")
+        out("  --color  ANSI colours (auto: terminal, NO_COLOR, FORCE_COLOR)\n")
     }
     if tool == "bcat" {
         out("  reads each file in order and writes it to standard output\n")
@@ -102,7 +105,7 @@ pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
         out("  -s kernel name  -n host  -r release  -v version  -m machine  -a all\n")
     }
     if tool == "bsleep" {
-        out("  whole or fractional seconds, for example 2 or 0.25\n")
+        out("  seconds with an optional unit: 2, 0.25, 500ms, 1.5s, 2m, 1h, 1d\n")
     }
 }
 
@@ -113,13 +116,13 @@ pub fn print_help() needs { std.sys.Stdio } {
     out("usage: blood-linux <tool> [args...]\n")
     out("\n")
     out("tools:\n")
-    out("  bls [-lahR] [--color] [path...]  list a directory\n")
+    out("  bls [-lahiRrSt] [--color] [path...]  list a directory\n")
     out("  bcat [file...]                   print files, or standard input\n")
     out("  becho [-n] [text...]             print text\n")
     out("  bstat <file...>                  file details\n")
     out("  benv [name...]                   environment variables\n")
     out("  buname [-snrvm]                  kernel and machine information\n")
-    out("  bsleep <seconds>                 pause for a while\n")
+    out("  bsleep <duration>                pause, e.g. 2, 0.25, 500ms\n")
     out("  btrue                            exit 0\n")
     out("  bfalse                           exit 1\n")
     out("\n")
