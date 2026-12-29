@@ -36,7 +36,6 @@ pub fn stat_kind_name(kind: std.sys.FileKind) -> str {
 pub fn stat_mode_octal(mode: u16) -> str {
     let v: u64 = (mode & 0o7777u16).to_u64()
     let out = std.bytes.Bytes.new()
-    out.push_byte('0')
     out.push_byte(octal_digit((v >> 9u64) & 7u64))
     out.push_byte(octal_digit((v >> 6u64) & 7u64))
     out.push_byte(octal_digit((v >> 3u64) & 7u64))

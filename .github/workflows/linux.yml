@@ -46,8 +46,8 @@ jobs:
       - name: Lint
         run: blood lint src/
 
-      - name: VM tests
-        run: blood test --engine vm --all-reaching
+      - name: Tests
+        run: blood test --all-reaching
 
       - name: Build the Linux x86_64 binary
         run: |
