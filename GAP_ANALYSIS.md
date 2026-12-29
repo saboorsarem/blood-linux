@@ -100,12 +100,31 @@ executable files (`*`), but a fifo (`|`) or a socket (`=`) cannot be told from a
 *What would unblock it:* a block count field on `std.sys.Stat`, and `Fifo`/`Socket` variants (or a
 `statx` mode-type helper) in `std.sys.FileKind`.
 
+## BLOCKED — no symlink creation, `chmod` or `chown`
+
+`std.sys.Fs` exposes no `symlink_at`, `chmod_at` or `chown_at`, so there is no `bln`, `bchmod` or
+`bchown`, and `bcp` refuses a symbolic link operand instead of recreating the link it names.
+
+*What would unblock it:* those three functions on `std.sys.Fs`. Access to them on Linux is
+`symlinkat(2)`, `fchmodat(2)` and `fchownat(2)`.
+
+## OPEN — our own limits this pass
+
+- `bmv` is a single `std.sys.Fs.rename`, so a move across two filesystems fails (`EXDEV` surfaces as
+  `bmv: cannot move …`, exit 1) where GNU `mv` falls back to copy-then-unlink. `std.sys.IoError`
+  does not distinguish `EXDEV` yet, so the fallback cannot be told apart from a permission error.
+- `bcp` preserves a regular file's permission bits (`CopyMode.Preserve`), but not modification
+  times, and a directory made by `bcp -r` gets the default mode.
+- `bhead`/`btail` read the whole source into memory; `bcat` and `bwc` stream.
+
+`docs/BUGS.md` holds the same list with IDs, consequences and workarounds, `docs/SYSCALLS.md` the
+calls behind each entry, and `docs/ROADMAP.md` the order they would be closed in.
+
 ## Added in this pass
 
 Seven more tools, same dispatch model, same `tool: reason 'path'` errors and 0/1/2 exit codes:
 
-- **`bwc [-l] [-w] [-c] [file...]`** — lines (`
-` bytes), word runs and byte counts, per file
+- **`bwc [-l] [-w] [-c] [file...]`** — lines (newline bytes), word runs and byte counts, per file
   and with a `total` line for several; standard input when no file or `-` is named. Files stream
   through `std.sys.Fs.read_some` chunk by chunk and a word split across two chunks still counts
   once.
@@ -123,6 +142,19 @@ Seven more tools, same dispatch model, same `tool: reason 'path'` errors and 0/1
   input so several prompts see successive lines.
 - **`bls -d` and `-F`** — `-d` names the operand itself (`name_self`), `-F` appends `/`, `@` or
   `*` (`classify_mark`, `classify`) before any ` -> target` suffix.
+
+## Added in the conformance pass
+
+- **`bcp [-r] <source> <destination>`** — `std.sys.Fs.copy_file_with` for a file, a step-by-step
+  walk for a directory tree; a destination directory receives the source under its own name; a
+  recursive copy into the source's own tree is refused before anything is created.
+- **`bmv <source> <destination>`** — `std.sys.Fs.rename`, with the same destination-directory rule.
+- **`bdirname` / `bbasename`** — pure string functions (`dirname_of`, `basename_of`) with the POSIX
+  rules for trailing slashes, bare names and root paths.
+- **Conformance harness** — `tests/conformance.sh` compares fourteen tools against their GNU
+  counterparts on identical fixtures, on `ubuntu-latest` after the integration tests. The
+  intentional deviations are listed in `docs/DESIGN.md`.
+- **Engineering docs** — `docs/DESIGN.md`, `docs/SYSCALLS.md`, `docs/BUGS.md`, `docs/ROADMAP.md`.
 
 ## Closed in this pass
 

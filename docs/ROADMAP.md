@@ -1,0 +1,99 @@
+# Roadmap
+
+`blood-linux` stays pure Blood 0.0.26, MIT-licensed, without foreign code, AI features or kernel
+pretensions. The plan is ordered by what Blood lets the code do today: each phase is shippable on
+its own, and later phases wait on standard-library support rather than on guesswork.
+
+Version policy for now: everything below lands under `0.1.0` on `main` with the release assets
+rebuilt in place; a 0.2.0 comes only when a phase ships a new public promise (a library or a new
+tool family) and the owner chooses to name it.
+
+## Phase 0 — harden the twenty tools (current)
+
+Shipped in v0.1.0:
+
+- 20 tools: `bls bcat becho bstat bwc bhead btail benv buname bmkdir brmdir btouch brm bcp bmv
+  bdirname bbasename bsleep btrue bfalse`, each with `--help`, the shared `tool: reason 'path'`
+  errors and 0/1/2 exit codes.
+- No-follow symlink policy, streaming `bcat`, chunked `bwc`, loop-safe `-R`, `bsleep` units,
+  colour precedence, recursive copy guarded against copying a directory into itself.
+- CI on `ubuntu-latest`: `blood check`, `blood lint src/` with zero findings, Blood unit tests,
+  native x86_64 build, shell integration assertions and a coreutils conformance run.
+
+What is left in this phase, all doable with what Blood 0.0.26 already exposes:
+
+| Item | Why | Where |
+| --- | --- | --- |
+| dispatch on the program name from `std.sys.Process.self_path` | a symlink named `bls` should work, so scripts need no wrapper (BUGS B6) | `src/main.blood` |
+| `bhead` stops reading at the N-th newline | today both head and tail hold the whole input (BUGS B12) | `src/head.blood` |
+| `-c N` byte mode and several operands for `bhead`/`btail` | GNU parity, small addition | `src/head.blood`, `src/args.blood` |
+| `bmv -i` / `-n` | overwrite a file only on request (BUGS B9) | `src/moveops.blood` |
+| `broots`-style argument conventions | `--` before a path that starts with `-` everywhere, not only in `bls` | `src/args.blood` |
+| grow the conformance harness to every tool | each new check is a bug that cannot come back | `tests/conformance.sh` |
+
+Exit criterion: no `OPEN` item left in [BUGS.md](BUGS.md) for the existing tools except those
+blocked by the standard library.
+
+## Phase 1 — more coreutils-style tools
+
+Each one reuses an existing module or adds a small one, keeps `--help`, the error shape and the
+0/1/2 codes, and lands with Blood tests, integration assertions and conformance checks.
+
+Feasible with today's `std`:
+
+| Tool | What it needs | Status |
+| --- | --- | --- |
+| `brealpath` | `std.sys.Fs.resolve` | ready to write |
+| `btee` | `Fs.open(WriteOnly)` + `write_all` beside `out` | ready to write |
+| `bcut` | field/byte range selection over one stream | pure text, ready |
+| `bsort` | line buffering, a comparison on `str`, byte order by default | pure text, ready |
+| `buniq` | adjacent-line comparison, `-c` | pure text, ready |
+| `btr` | byte translation table | pure text, ready |
+| `bseq` | integer formatting | pure text, ready |
+| `bnl` (number lines) | counting reader | ready |
+| `bdate` | `std.time` formatting; RFC 3339 output only | partly ready, format surface to check |
+| `bfind` | `Fs.list` recursion with name/size/kind tests | ready, larger |
+| `bdu` | `Fs.stat` sizes per tree; the block count is BLOCKED | sizes only |
+| `bsha256` / `bmd5` | a hash in `std` | not available — do not promise |
+
+Not offered while Blood blocks them: `bchmod`, `bchown`, `bln` (no `chmod_at`/`chown_at`/
+`symlink_at`; BUGS B7), `bls -s` (B2), `buname` from `uname(2)` (B4).
+
+## Phase 2 — userspace libraries other Blood projects can use
+
+The tool code already splits into pure helpers that know nothing about a CLI. Lift them into
+importable modules, with the tool modules as the only consumers until another project asks:
+
+| Module | Contents | Today |
+| --- | --- | --- |
+| `path` | `dirname_of`, `basename_of`, `join_path`, `parent_path`, normalising without I/O | `src/paths.blood`, `src/args.blood` |
+| `text` | word splitting, line iteration, byte-order name comparison, field cutting | `src/args.blood`, `src/wc.blood` |
+| `listfmt` | `LsEntry` order, kind letters, mode strings, human sizes, colour mapping | `src/fmt.blood`, `src/ls.blood` |
+| `bytes` | chunked counting and slicing (`WcCount`, `head_cut`, `tail_start`) | `src/wc.blood`, `src/head.blood` |
+| `io` | `out`/`err`/`write_bytes`, the stdin readers, the `tool: reason 'path'` formatter | `src/io.blood` |
+
+Exit criterion: a second Blood project can `blood add` the module for one of these jobs and get
+tests with it, and `blood-linux` itself uses the same code (no fork in the road).
+
+## Phase 3 — kernel-adjacent work, only when Blood gains the capability
+
+Nothing here is started speculatively. Each item is listed with the Blood change that unlocks it:
+
+| Idea | Unlocked by |
+| --- | --- |
+| `buname` on `uname(2)`, dropping the `/proc` fallback | a safe std wrapper for `uname(2)` (BUGS B4) |
+| `bstat` with uid, gid, atime, blocks, and `bls -s` | those fields on `std.sys.Stat` (BUGS B1, B2) |
+| `-F` marks for fifos and sockets | finer `std.sys.FileKind` (BUGS B3) |
+| `bln`, `bchmod`, `bchown` | `symlink_at`, `chmod_at`, `chown_at` on `std.sys.Fs` (BUGS B7) |
+| `bsleep` reporting an interrupted sleep | a sleep that returns remaining time or `EINTR` (BUGS B5) |
+| a `/proc`-reading process list (ps-shaped) | nothing new in Blood; `/proc` is plain files — a deliberate scope decision, not a capability blocker |
+| namespaces, mounts, cgroups, modules | not a user-space toolbox; never |
+
+## Non-goals
+
+- Foreign code, bindings or a `.Ffi` capability beyond what a future phase explicitly takes in the
+  standard library, never in tool code.
+- Anything network-shaped (sockets, DNS, HTTP clients) and anything AI-shaped.
+- Kernel support claims: this is a toolbox, it loads nothing and mounts nothing.
+- Locale-aware collation: byte order everywhere, so output is identical on every machine.
+- Faking a blocked feature. A field the library cannot read is a documented gap, not a zero.

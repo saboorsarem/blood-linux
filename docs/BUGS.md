@@ -1,0 +1,166 @@
+# Known gaps and limitations
+
+Everything below is a real limit of `blood-linux` v0.1.0 on Blood 0.0.26, observed rather than
+assumed. Each entry says what happens today, what a user can do instead, and whether the fix is in
+this repository or in Blood. `BLOCKED` means the standard library or the package format does not
+offer the call; `OPEN` means it is our own work and a later pass can do it.
+
+The short version: no known crash, data loss or wrong-output bug. The gaps are missing features and
+the metadata `std.sys.Stat` does not carry.
+
+## BLOCKED by Blood 0.0.26
+
+### B1 — `bstat` cannot show owner, group, access time or block counts
+
+`std.sys.Stat` carries `kind`, `len`, `mode`, `inode`, `inode_hi`, `dev`, `nlink`, `modified` and
+`changed`, and `bstat` prints all of them (except the split inode halves). There is no `uid`,
+`gid`, `atime`, `blocks` or `block_size` field and no service that returns them.
+
+*Workaround:* `stat(1)` from coreutils for those fields. *Unblocks when:* the fields are added to
+`std.sys.Stat` — `statx(2)` already returns them.
+
+### B2 — `bls -s` (blocks) does not exist
+
+Same cause as B1: no block count on the stat record, so the column would have to be invented.
+`bls` rejects `-s` as an unknown flag (exit 2) rather than printing a wrong number.
+
+### B3 — `bls -F` marks directories, links and executables, but not fifos or sockets
+
+`std.sys.FileKind` is `File | Dir | Symlink | Other`, and a fifo and a socket both answer `Other`.
+`-F` therefore prints `/`, `@` and `*` and nothing for the other two, where `ls -F` prints `|` and
+`=`. The same coarse kind is why `bls -l` prints `-` as the leading letter for them.
+
+*Unblocks when:* `FileKind` gains `Fifo`, `Socket`, `CharDev`, `BlockDev` (or a `st_mode` type
+helper).
+
+### B4 — `buname` reads `/proc` instead of calling `uname(2)`
+
+`uname(2)` is declared in Blood as `std.os.UnameSys`, an `extern service` that only a package with
+the `.Ffi` capability may provide. `buname` reads `/proc/sys/kernel/{ostype,osrelease,version}`,
+takes the host name from `std.sys.Env.hostname()` (falling back to `/proc/sys/kernel/hostname`),
+and reports the build target's CPU for `-m`.
+
+Consequences: without `/proc` (a bare chroot) `-r` and `-v` print `unknown`; there is no `-o`
+operating-system field; `-m` is the CPU the binary was built for. The tool never prints a value it
+did not read.
+
+*Unblocks when:* a safe std wrapper for `uname(2)` exists, or the project decides to take `.Ffi`
+for that single standard-library binding.
+
+### B5 — `bsleep` cannot tell an interrupted sleep from a completed one
+
+`std.sys.Clock.sleep` does not return the remaining time or an `EINTR` indication, so a signal that
+cuts the sleep short still exits 0. A script cannot retry what was cut short, the way it can with
+`sleep(1)`'s exit status.
+
+*Unblocks when:* the sleep API reports remaining time or an interruption.
+
+### B6 — one executable, twenty subcommands
+
+`package.blood` has one entry point (`blinux.main`), so there is no `bls` binary on `PATH`, only
+`blood-linux bls`. Scripts need a wrapper: `alias ls='blood-linux bls'`, or a shell function.
+
+*A partial answer within reach:* dispatch on the program name from `std.sys.Process.self_path` so
+symlinks named `bls`, `bcat`, … work against the same binary (ROADMAP phase 0).
+
+### B7 — no symlink creation, `chmod` or `chown`
+
+`std.sys.Fs` has no `symlink_at`, `chmod_at` or `chown_at`. That is why there is no `bln`, `bchmod`
+or `bchown`, and why `bcp` refuses a symbolic link operand instead of recreating the link.
+
+## OPEN — our own limits
+
+### B8 — `bmv` has no cross-filesystem fallback
+
+`bmv` is one `rename(2)` (`std.sys.Fs.rename`). Renaming across two filesystems fails with `EXDEV`,
+which surfaces as `bmv: cannot move 'a' to 'b'` and exit 1. GNU `mv` falls back to copy-then-unlink
+there.
+
+*Workaround:* `bcp -r a b && brm -r a`. *Fix:* call `copy_path` then `remove_tree` when the rename
+fails — needs a way to tell `EXDEV` from another failure, which `std.sys.IoError` currently does not
+distinguish.
+
+### B9 — `bmv` replaces an existing destination file silently
+
+`bmv a b` over an existing file `b` replaces it, like `mv`. There is no `-i` and no `-n` yet.
+
+### B10 — `bcp` does not preserve times or directory modes
+
+`copy_file_with` preserves a regular file's permission bits (`CopyMode.Preserve` is the default),
+but modification times are not copied, and a directory created by `bcp -r` gets the default 0755
+rather than the source's bits.
+
+### B11 — `bcp` copies a link as a refusal, not as a link
+
+See B7: `bcp link dest` exits 1 with `bcp: cannot copy 'link': symbolic links are not followed`.
+Inside a `-r` tree the same refusal happens, and the rest of the tree still copies (the command
+exits 1 at the end).
+
+### B12 — `bhead` and `btail` hold the whole input in memory
+
+Both read the entire file (or standard input) and then cut it by byte offsets. `bcat` and `bwc`
+stream, but a `bhead -n 1` of a 4 GiB file still needs 4 GiB of memory. `btail` genuinely needs a
+seek or a ring buffer; `bhead` could stop reading at the N-th newline, and does not yet.
+
+### B13 — `bhead`/`btail` read one file, and have no `-c` byte mode
+
+GNU accepts several files and `-c`. Here: one operand (or standard input) and `-n N` only. `-nN`,
+`--lines=N` and a negative N (`-n -2`, everything but the last two lines) are not supported and
+exit 2.
+
+### B14 — `bls -l` prints a narrower line than `ls -l`
+
+`bls -l` shows kind letter, mode, size, RFC 3339 mtime and name — no link count, no owner, no
+group, and the mtime format is fixed. `-i`, `-h` and `-F` compose on top of it.
+
+### B15 — flags that the tools do not have
+
+Recorded so nobody assumes them: `bls` has no `-s`, `-o`, `-g`, `--time-style`, `-u`, `-c`; `bcat`
+has no `-n`, `-A`, `-E`, `-T`; `becho` has no `-e` (escapes are never interpreted); `benv` has no
+`-0`; `bstat` has no `--printf`; `brm` has no `-d` or `-v`; `bcp` has no `-p`, `-i`, `-v`; `bwc`
+has no `-m`, `-L`.
+
+### B16 — `bls` sorts by bytes, never by locale
+
+Deliberate: listings are identical on every machine and in every test. With `LC_ALL=C` this equals
+`ls`; under a UTF-8 locale GNU `ls` interleaves case and accents differently.
+
+### B17 — usage errors exit 2, not 1
+
+A missing operand or an unknown flag exits 2 with the usage line on standard error, where coreutils
+exits 1. Documented in [DESIGN.md](DESIGN.md) so scripts can branch on it: 0 ok, 1 a path or stream
+failed, 2 the command line was wrong.
+
+### B18 — `brm -i` reads standard input one byte at a time
+
+It answers on `y`/`Y` and keeps the file on anything else or on an empty line (end of input).
+Since it consumes exactly one byte per prompt, `printf 'y\ny\n' | brm -i a b` works, but a line
+with extra text leaves the rest of that line to be read as the next answer. `-f` and `-i` together
+behave like `-i`.
+
+### B19 — `bls` colour is opt-in, and there is no `LS_COLORS`
+
+Colour comes from kind alone (directory, link, executable, other), controlled by `--color`,
+`NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE`. `CLICOLOR=0`, `TERM=dumb` and `LS_COLORS` are not
+read; `std.sys.ColorMode.is_enabled` would need `std.os.Libc`, which this package does not take.
+
+### B20 — `bls -R` never descends into a symlinked directory
+
+A link is listed and left alone, which is what makes a `loop -> .` cycle terminate. Following it
+would need the `(dev, inode)` pair `Stat.file_id` returns to detect the cycle.
+
+## Test-harness limits
+
+### B21 — `MemFs` cannot show mtime order or real permission bits
+
+The in-memory file system Blood's tests provide stamps zero modification times and reports a
+uniform mode, so `bls -t` ordering is proved by a synthetic-stat comparator test plus a shell test
+that sets a real mtime with `touch -d`, and the `-F` executable `*` mark is proved only on the
+native Linux binary, not in the Blood test suite.
+
+### B22 — this development machine on Windows cannot link
+
+`blood check` and `blood lint` run locally; `blood test` and `blood build` need the MSVC C runtime
+libraries, which this machine does not have. The whole sequence — check, lint, Blood tests, native
+Linux build, shell integration, coreutils conformance — runs on `ubuntu-latest` in CI, and that is
+where the release binary comes from.

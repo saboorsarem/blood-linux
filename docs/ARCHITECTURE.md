@@ -17,10 +17,18 @@
 | `src/wc.blood` | `bwc`: chunked line, word and byte counting |
 | `src/head.blood` | `bhead` / `btail`: byte-offset line slicing of a file or standard input |
 | `src/fsops.blood` | `bmkdir`, `brmdir`, `btouch`, `brm`: create, remove and touch paths |
+| `src/moveops.blood` | `bcp`, `bmv`: rename, file copy through `copy_file_with`, a recursive tree copy guarded against copying a directory into itself |
+| `src/paths.blood` | `bdirname`, `bbasename` and the pure `dirname_of`/`basename_of` helpers |
 | `src/env.blood` | `benv`: `std.os.environ_bytes()` split into `NAME=VALUE` lines, sorted and optionally filtered |
 | `src/uname.blood` | `buname`: host name from `std.sys.Env.hostname()`, the other kernel fields from `/proc/sys/kernel/*`, machine from `std.os.host_cpu()` |
 | `src/sleep.blood` | `bsleep`, `btrue`, `bfalse` |
 | `src/*_tests.blood` | tests for the modules above |
+| `tests/integration.sh` | shell assertions against the built binary (arguments, exit codes, colours, symlinks, streams) |
+| `tests/conformance.sh` | differential checks against GNU coreutils on the same fixtures |
+
+The documents around this one: [DESIGN.md](DESIGN.md) (the model), [SYSCALLS.md](SYSCALLS.md)
+(coverage), [BUGS.md](BUGS.md) (known limits), [ROADMAP.md](ROADMAP.md) (the plan) and
+[GAP_ANALYSIS.md](../GAP_ANALYSIS.md) (what Blood 0.0.26 blocks and why).
 
 ## Capabilities
 
@@ -48,7 +56,7 @@ The package declares no `.Ffi` capability, so it cannot declare or provide an `e
 
 ## Exit codes
 
-`0` on success, `1` when a named file or directory cannot be read or stat'ed (`bcat`, `bls`, `bstat`), when `benv` finds none of the names it was given, when a stream fails, or for `bfalse`, and `2` for a usage error (missing operand, a duration `bsleep` cannot parse, an unknown subcommand).
+`0` on success, `1` when a named file or directory cannot be read, stat'ed, created, copied or removed (`bcat`, `bls`, `bstat`, `bcp`, `bmv`, `brm`), when `benv` finds none of the names it was given, when a stream fails, or for `bfalse`, and `2` for a usage error (missing operand, an unknown flag, a duration `bsleep` cannot parse, an unknown subcommand). The full table is in [DESIGN.md](DESIGN.md#error-model).
 
 ## Text output
 
@@ -61,4 +69,4 @@ The package declares no `.Ffi` capability, so it cannot declare or provide an `e
 
 ## Testing strategy
 
-Tools are pure functions of `(args, services)`. The Blood tests provide in-memory layers and assert on captured stdout, stderr, stdin and the returned exit code, so they are deterministic and need no files on disk. The shell integration tests in `tests/integration.sh` then run the compiled binary against a temporary directory to check what only a real process can show: argv handling, exit statuses, colours on a pipe, permission-denied paths, and the elapsed time of a fractional `bsleep`.
+Tools are pure functions of `(args, services)`. The Blood tests provide in-memory layers and assert on captured stdout, stderr, stdin and the returned exit code, so they are deterministic and need no files on disk. The shell integration tests in `tests/integration.sh` then run the compiled binary against a temporary directory to check what only a real process can show: argv handling, exit statuses, colours on a pipe, permission-denied paths, symlinks and the elapsed time of a fractional `bsleep`. The conformance tests in `tests/conformance.sh` go one step further and require the same output as the GNU tool for the same input; the differences that are intentional are listed in [DESIGN.md](DESIGN.md#conformance-with-coreutils).

@@ -25,6 +25,10 @@ One binary, one subcommand per tool. `blood-linux <tool> --help` prints that too
 | `blood-linux brmdir <directory>...` | remove empty directories |
 | `blood-linux btouch <file>...` | create an empty file, or set an existing file's times to now |
 | `blood-linux brm [-f] [-i] [-r] <path>...` | remove files; `-f` ignores missing paths, `-i` asks first, `-r` removes trees |
+| `blood-linux bcp [-r] <source> <destination>` | copy a file, or a directory tree with `-r`; a destination directory receives the source under its name |
+| `blood-linux bmv <source> <destination>` | rename a file or directory in one step; a destination directory receives the source under its name |
+| `blood-linux bdirname <path>...` | the directory part of each path (`a/b` → `a`, `name` → `.`, `/a` → `/`) |
+| `blood-linux bbasename <path>...` | the last component of each path (trailing slashes ignored) |
 | `blood-linux benv [name...]` | environment as sorted `NAME=VALUE` lines, optionally narrowed to names |
 | `blood-linux buname [-snrvm] [-a]` | kernel name, host, release, version and machine |
 | `blood-linux bsleep <duration>` | pause for seconds (`2`, `0.25`) or with a unit (`500ms`, `1.5s`, `2m`, `1h`, `1d`) |
@@ -69,6 +73,11 @@ blood-linux bmkdir -p build/out
 blood-linux brmdir build/out
 blood-linux btouch stamp.txt          # create, or bump mtime
 blood-linux brm old.log               # -f skips missing, -i asks, -r removes trees
+blood-linux bcp notes.txt notes.bak   # copy a file; into a directory: bcp a.txt backup/
+blood-linux bcp -r src src.bak        # copy a tree (symlinks are refused, not followed)
+blood-linux bmv notes.bak archive/    # rename, or move into a directory
+blood-linux bdirname /etc/hosts       # /etc
+blood-linux bbasename /etc/hosts      # hosts
 
 # inspect a file
 blood-linux bstat README.md
@@ -144,6 +153,9 @@ Every failure is one line on standard error: `tool: reason 'path'`.
 | `brmdir` on a file or full directory | `brmdir: not a directory 'notes.txt'`, `brmdir: cannot remove 'build'` | 1 |
 | `btouch` in a missing directory | `btouch: cannot touch 'no/such/f.txt'` | 1 |
 | `brm` on a missing path or a directory | `brm: cannot remove 'gone.txt': no such file or directory`, `brm: cannot remove 'build': is a directory` | 1 |
+| `bcp` on a missing source, a directory without `-r`, or a directory into itself | `bcp: cannot copy 'gone': no such file or directory`, `bcp: cannot copy 'src': is a directory (use -r)`, `bcp: cannot copy 'src' into itself ('src/sub')` | 1 |
+| `bmv` on a missing source | `bmv: cannot move 'gone': no such file or directory` | 1 |
+| `bcp` of a symbolic link | `bcp: cannot copy 'link': symbolic links are not followed` | 1 |
 | unknown tool | `blood-linux: unknown tool 'bnope' (try 'blood-linux --help')` | 2 |
 | bad duration | `bsleep: 'soon': not a number of seconds` | 2 |
 | missing operand or bad flag | `usage: blood-linux bstat <file>...`, `usage: blood-linux bhead [-n N] [file]` | 2 |
@@ -195,8 +207,21 @@ Building needs Clang 16+ and lld, which the toolchain uses as its code generator
 bash tests/integration.sh dist/blood-linux
 ```
 
+- **Coreutils conformance tests** in `tests/conformance.sh` run each tool beside its GNU
+  counterpart (`bls`/`ls`, `bcat`/`cat`, `bwc`/`wc`, `bhead`/`head`, `btail`/`tail`, `becho`/`echo`,
+  `bmkdir`/`mkdir`, `brmdir`/`rmdir`, `btouch`/`touch`, `brm`/`rm`, `bcp`/`cp`, `bmv`/`mv`,
+  `bdirname`/`dirname`, `bbasename`/`basename`) on the same fixtures and require the same output.
+  The places where the output differs on purpose are listed in
+  [docs/DESIGN.md](docs/DESIGN.md#conformance-with-coreutils).
+
+```sh
+bash tests/integration.sh dist/blood-linux
+bash tests/conformance.sh dist/blood-linux
+```
+
 CI (`.github/workflows/linux.yml`) runs `blood check`, `blood lint src/`, the Blood tests, a
-native Linux x86_64 build and the integration tests on `ubuntu-latest`.
+native Linux x86_64 build, the integration tests and the coreutils conformance tests on
+`ubuntu-latest`.
 
 ## Limitations
 
@@ -214,22 +239,32 @@ native Linux x86_64 build and the integration tests on `ubuntu-latest`.
   into memory at a time and take no `-c` byte mode.
 - `brm -i` reads its answer a byte at a time from standard input; an input that ends before an
   answer is treated as "no".
+- `bcp` refuses a symbolic link rather than following or recreating it, does not copy modification
+  times, and `bmv` is a single `rename(2)`: moving across two filesystems fails instead of falling
+  back to copy-and-delete.
 - Colour precedence for `--color=auto`: `NO_COLOR` set and non-empty disables colour and wins over
   `FORCE_COLOR` and `CLICOLOR_FORCE`; either of those set to anything but `0` enables colour; then
   stdout must be a terminal. `--color=never` and `--color=always` override both variables.
 
-The full list, with design notes, is in [GAP_ANALYSIS.md](GAP_ANALYSIS.md).
+The full list, with design notes, is in [GAP_ANALYSIS.md](GAP_ANALYSIS.md) and
+[docs/BUGS.md](docs/BUGS.md).
 
 ## Design
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the module layout.
+- [docs/DESIGN.md](docs/DESIGN.md) — the dispatch model, the error model and exit codes, symlink and
+  colour policy, conformance with coreutils, and what is pure Blood versus what would need FFI.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the module layout and capability model.
+- [docs/SYSCALLS.md](docs/SYSCALLS.md) — every Linux call each tool stands on, with what Blood
+  exposes and what would unblock the rest.
+- [docs/BUGS.md](docs/BUGS.md) — the known gaps and limitations, each with a workaround.
+- [docs/ROADMAP.md](docs/ROADMAP.md) — the phased plan for the tools and the libraries.
 
 ## Roadmap
 
-- More coreutils in pure Blood: `mkdir`, `rm`, `cp`, `mv`, `head`, `tail`, `wc`, `find`, `sort`, `tr`.
-- Shell utilities: globbing, redirection helpers, simple pipelines over the standard streams.
-- Larger Linux tooling built on the same library: process listing, archive inspection, log tailing.
-- Standalone binaries for each tool, once the Blood package format supports more than one entry point.
+[docs/ROADMAP.md](docs/ROADMAP.md) has the phases in full. In short: harden the current twenty
+tools, then more coreutils-style tools (`brealpath`, `btee`, `bcut`, `bsort`, `buniq`, `btr`,
+`bseq`, `bnl`, `bfind`), then lift the pure helpers into importable Blood libraries, and finally
+kernel-adjacent work only when Blood gains the capabilities it would need.
 
 ## License
 

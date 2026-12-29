@@ -20,6 +20,9 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **`brmdir <directory>...`** — removes empty directories; a file or a full directory is an error.
 - **`btouch <file>...`** — creates an empty file, or sets an existing file's times to now with `std.sys.Fs.set_times`.
 - **`brm [-f] [-i] [-r] <path>...`** — removes files; `-f` ignores missing paths, `-i` asks first, `-r` removes directory trees.
+- **`bcp [-r] <source> <destination>`** — copies a file through `std.sys.Fs.copy_file_with`, or a directory tree step by step with `-r`; a destination that is an existing directory receives the source under its own name, and a recursive copy into the tree it is writing is refused.
+- **`bmv <source> <destination>`** — renames a file or directory in one `std.sys.Fs.rename`; a destination directory receives the source under its own name.
+- **`bdirname <path>...` / `bbasename <path>...`** — the directory part and the last component of each path, following the POSIX rules (`a/b` → `a`, a bare name → `.`, `/a` → `/`; trailing slashes ignored, `/` → `/`).
 - **`bls -d` and `-F`** — `-d` names a directory itself instead of its contents; `-F` marks directories `/`, symlinks `@` and executable files `*`.
 - **`benv [name...]`** — prints the environment as sorted `NAME=VALUE` lines, or only the names given; exits 1 when none of the named variables is set.
 - **`buname [-snrvm] [-a]`** — kernel name, host, release, version and machine; `-a` selects every field.
@@ -28,8 +31,9 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - **`--version`, `--help` and per-tool `--help`** — the version, the overall usage text, and a usage line plus flag note for each tool.
 - **Blood tests** in `src/*_tests.blood` for argument parsing of every flag, size/mode/duration formatting, sorting, the environment filter, standard input, colours, recursion and every tool's output and exit code, using the standard library's in-memory layers.
 - **Shell integration tests** in `tests/integration.sh` for every flag and exit code, including permission-denied paths and the measured `bsleep` delay.
-- **Linux CI** (`.github/workflows/linux.yml`) on `ubuntu-latest`: `blood check`, `blood lint src/`, `blood test --all-reaching`, a native x86_64 build and the shell integration tests.
-- **Docs** — `README.md` with examples for every tool, `docs/ARCHITECTURE.md` and `GAP_ANALYSIS.md`.
+- **Coreutils conformance tests** in `tests/conformance.sh` — each tool beside its GNU counterpart (`bls`/`ls`, `bcat`/`cat`, `bwc`/`wc`, `bhead`/`head`, `btail`/`tail`, `becho`/`echo`, `bmkdir`/`mkdir`, `brmdir`/`rmdir`, `btouch`/`touch`, `brm`/`rm`, `bcp`/`cp`, `bmv`/`mv`, `bdirname`/`dirname`, `bbasename`/`basename`) on the same fixtures, compared byte for byte.
+- **Linux CI** (`.github/workflows/linux.yml`) on `ubuntu-latest`: `blood check`, `blood lint src/`, `blood test --all-reaching`, a native x86_64 build, the shell integration tests and the coreutils conformance tests.
+- **Docs** — `README.md` with examples for every tool, and `docs/DESIGN.md` (dispatch, error model, exit codes, symlink and colour policy, conformance deviations), `docs/ARCHITECTURE.md` (module map), `docs/SYSCALLS.md` (Linux call coverage per tool and what Blood would need to unblock the rest), `docs/BUGS.md` (known gaps with workarounds), `docs/ROADMAP.md` (the phased plan) and `GAP_ANALYSIS.md`.
 
 ### Changed
 
@@ -56,6 +60,9 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
   compound forms (`1h30m`), more than nine fraction digits and values above 292 years are all
   rejected with exit 2.
 - **`becho`:** empty arguments, embedded newlines, `--`, and repeated `-n` are covered by tests.
+- **`bcp` self-copy guard:** a recursive copy whose destination lies inside the source
+  (`bcp -r tree tree/sub`) is refused with exit 1 before anything is created, so it cannot walk
+  into the tree it is writing.
 - **Colour precedence:** `--color=never`/`--color=always` override the environment; `--color=auto`
   honours `NO_COLOR` (which wins), then `FORCE_COLOR` and `CLICOLOR_FORCE`, then whether stdout is
   a terminal.
@@ -72,13 +79,12 @@ The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary 
 - `bsleep` cannot report an interrupted sleep: `std.sys.Clock` gives no `EINTR` indication.
 - `bls` has no block column (`-s`), `-F` marks fifos and sockets with nothing, and `-R` does not
   descend into a symlinked directory.
-- `bhead`/`btail` read one source at a time into memory and take no `-c` byte mode; `bwc` counts
-  `
-` bytes as lines, like `wc`.
+- `bhead`/`btail` read one source at a time into memory and take no `-c` byte mode; `bwc` counts newline bytes as lines, like `wc`.
+- `bcp` refuses a symbolic link rather than following or recreating it and does not copy modification times; `bmv` is one `rename(2)` and has no cross-filesystem fallback; there is no `bln`, `bchmod` or `bchown` (`std.sys.Fs` exposes no `symlink_at`/`chmod_at`/`chown_at`).
 - Colour honours `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE`, but not `CLICOLOR=0` or
   `TERM=dumb`.
 
 Each is documented with its exact reason and what Blood would need to unblock it in
-`GAP_ANALYSIS.md`.
+`GAP_ANALYSIS.md` and `docs/BUGS.md`, with the calls behind them in `docs/SYSCALLS.md`.
 
 [0.1.0]: https://github.com/saboorsarem/blood-linux/releases/tag/v0.1.0
