@@ -3,6 +3,7 @@
 [![Linux](https://github.com/saboorsarem/blood-linux/actions/workflows/linux.yml/badge.svg)](https://github.com/saboorsarem/blood-linux/actions/workflows/linux.yml)
 [![Release](https://img.shields.io/github/v/release/saboorsarem/blood-linux)](https://github.com/saboorsarem/blood-linux/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![BloodPkg](https://bloodpkg.org/badge/saboorsarem/blood-linux.svg)](https://bloodpkg.org/pkg/saboorsarem/blood-linux/)
 
 Pure-Blood Linux userspace tools: small, self-contained command line utilities written for the [Blood](https://github.com/anomalyco/blood) toolchain (0.0.26), with no C, Rust, Electron, TypeScript, Node, AI or foreign-function code in the project.
 
