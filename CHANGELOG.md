@@ -4,6 +4,16 @@ All notable changes to blood-linux are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Logo suite in `assets/`: `logo.svg` lockup, `logo-mark.svg` icon, PNG exports, and a 1280×640
+  `social-preview.svg` / `.png` banner (dark plate, blood-red droplet with terminal prompt).
+- Centered logo header and restructured README with overview, quick start (release download and
+  source build), grouped tool tables, command reference, testing/conformance, documentation links,
+  limitations, and roadmap.
+
 ## [0.1.0] - 2026-12-30
 
 The first release: pure-Blood 0.0.26 Linux userspace tools, built as one binary with one subcommand per tool.
