@@ -1,6 +1,6 @@
 # Roadmap
 
-`blood-linux` stays pure Blood 0.0.28, MIT-licensed, without foreign code, AI features or kernel
+`blood-linux` stays pure Blood 0.0.29, MIT-licensed, without foreign code, AI features or kernel
 pretensions. The plan is ordered by what Blood lets the code do today: each phase is shippable on
 its own, and later phases wait on standard-library support rather than on guesswork.
 
@@ -33,7 +33,7 @@ Shipped in v0.1.0:
   covers odd file names (spaces, quotes, a leading dash, a hidden name), symlinks and
   permission-denied paths.
 
-Left over from this phase, all doable with what Blood 0.0.28 already exposes:
+Left over from this phase, all doable with what Blood 0.0.29 already exposes:
 
 | Item | Why | Where |
 | --- | --- | --- |

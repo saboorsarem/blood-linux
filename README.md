@@ -12,7 +12,7 @@
 <p align="center">
   <strong>Pure-Blood Linux userspace tools.</strong><br>
   Twenty-nine small, self-contained command-line utilities in one native binary — written in
-  <a href="https://github.com/anomalyco/blood">Blood</a> 0.0.28 with no C, Rust, Electron,
+  <a href="https://github.com/anomalyco/blood">Blood</a> 0.0.29 with no C, Rust, Electron,
   TypeScript, Node, AI, or foreign-function code.
 </p>
 
@@ -62,7 +62,7 @@ compiler rather than merely avoided by convention.
 ### Requirements
 
 - **Release binary:** Linux x86-64.
-- **Building from source:** Blood 0.0.28 plus Clang 16+ and lld (the Blood toolchain uses them as
+- **Building from source:** Blood 0.0.29 plus Clang 16+ and lld (the Blood toolchain uses them as
   its code generator and linker).
 
 ### Download the release
@@ -77,11 +77,11 @@ tar -xzf blood-linux-x86_64.tar.gz
 
 ### Build from source
 
-Install Blood 0.0.28:
+Install Blood 0.0.29:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -308,7 +308,7 @@ ln -s blood-linux bls
 `bstat` prints one `key: value` line per field, always in this order: `file`, `kind`, `size`,
 `mode` (octal and symbolic), `inode`, `links`, `device`, `mtime`, `ctime`. A symlink is reported
 as itself (`kind: symlink`) with a final `target:` line, adding `(missing)` when the target does
-not exist. There is no `user` or `group` line: Blood 0.0.28's `std.sys.Stat` does not carry them
+not exist. There is no `user` or `group` line: Blood 0.0.29's `std.sys.Stat` does not carry them
 (see [GAP_ANALYSIS.md](GAP_ANALYSIS.md)).
 
 ### Symlink policy
@@ -401,7 +401,7 @@ Linux x86-64 build, the integration tests, and the coreutils conformance tests o
 ## Limitations
 
 - `buname` reads `/proc/sys/kernel/*` for kernel name, release, and version, and names the machine
-  from the CPU the binary runs on; `std.sys.Env.hostname()` supplies the host name. Blood 0.0.28
+  from the CPU the binary runs on; `std.sys.Env.hostname()` supplies the host name. Blood 0.0.29
   exposes `uname(2)` only as a raw extern service requiring the `.Ffi` capability, which this
   project does not take.
 - `bstat` prints only the fields `std.sys.Stat` carries — no owner, group, or access time.

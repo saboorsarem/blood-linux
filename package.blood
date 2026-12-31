@@ -2,7 +2,7 @@ Package {
     name: "bloodlinux"
     version: "0.1.0"
     entry: "blinux.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.29"
     src: "src"
     caps: [.Fs, .Env, .Stdio, .Clock]
 }

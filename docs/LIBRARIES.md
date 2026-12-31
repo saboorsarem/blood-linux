@@ -6,7 +6,7 @@ helpers live in ordinary Blood modules inside the `blinux` namespace, are covere
 `blood test` suite as the tools, and another Blood project can depend on them without taking any
 of the CLI code.
 
-The package stays pure Blood 0.0.28 with `caps: [.Fs, .Env, .Stdio, .Clock]`: a helper that touches
+The package stays pure Blood 0.0.29 with `caps: [.Fs, .Env, .Stdio, .Clock]`: a helper that touches
 the file system declares `needs { std.sys.Fs }` (and one that only reformats text needs nothing at
 all), so a caller sees exactly which capability a helper requires.
 
