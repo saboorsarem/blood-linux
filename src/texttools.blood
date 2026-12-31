@@ -1,0 +1,482 @@
+namespace blinux
+
+/// Reads a whole text source: standard input for `""` or `-`, otherwise the file at `path`.
+fn read_text_source(path: str) -> Option<str> needs { std.sys.Fs, std.sys.Stdio } {
+    if path.is_empty() || path == "-" {
+        let buf = read_stdin_all() ?? return .None
+        .Some(std.bytes.Bytes.to_str(buf) ?? "")
+    } else {
+        let text = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => return .None
+        }
+        .Some(text)
+    }
+}
+
+/// Splits text into lines: the final newline does not create a trailing empty line.
+pub fn text_lines(text: str) -> Vec<str> {
+    let out_lines = Vec.new<str>()
+    if text.len() == 0 { return out_lines }
+    let parts = std.text.split(text, "\n")
+    let last = parts.len()
+    for i in 0..parts.len() {
+        let part = parts[i]
+        if i + 1 == last && part.is_empty() { continue }
+        if part.ends_with("\r") { out_lines.push(part[0..part.len() - 1].clone()) } else { out_lines.push(part.clone()) }
+    }
+    out_lines
+}
+
+/// Parses an integer operand, reporting the standard error shape on failure.
+fn seq_number(text: str, tool: str) -> Option<i64> needs { std.sys.Stdio } {
+    let value = std.num.parse_i64(text.trim()) catch {
+        std.Malformed { .. } | std.Overflow { .. } => {
+            err("${tool}: invalid number '${text}'\n")
+            return .None
+        }
+    }
+    .Some(value)
+}
+
+/// `bseq [first [step]] last` — print the integers from first to last, adding step each time.
+/// `-s SEP` sets the separator between numbers (default a newline).
+pub fn cmd_seq(args: [str]) -> u8 needs { std.sys.Stdio } {
+    let sep = "\n"
+    let nums = Vec.new<str>()
+    let end_flags = false
+    let i = 0
+    while i < args.len() {
+        let a = args[i]
+        if !end_flags && a == "--" { end_flags = true; i += 1; continue }
+        if !end_flags && a == "-s" {
+            i += 1
+            if i < args.len() { sep = args[i].clone() }
+            i += 1
+            continue
+        }
+        if !end_flags && a.starts_with("-s") && a.len() > 2 {
+            sep = a[2..a.len()].clone()
+            i += 1
+            continue
+        }
+        nums.push(a.clone())
+        i += 1
+    }
+    if nums.len() == 0 || nums.len() > 3 {
+        err("usage: blood-linux bseq [-s SEP] [first [step]] last\n")
+        return 2u8
+    }
+    let first: i64 = 1
+    let step: i64 = 1
+    let last: i64 = 0
+    if nums.len() == 1 {
+        last = seq_number(nums[0], "bseq") ?? return 1u8
+    } else if nums.len() == 2 {
+        first = seq_number(nums[0], "bseq") ?? return 1u8
+        last = seq_number(nums[1], "bseq") ?? return 1u8
+    } else {
+        first = seq_number(nums[0], "bseq") ?? return 1u8
+        step = seq_number(nums[1], "bseq") ?? return 1u8
+        last = seq_number(nums[2], "bseq") ?? return 1u8
+    }
+    if step == 0 {
+        err("bseq: step must not be zero\n")
+        return 1u8
+    }
+    let body = ""
+    let value = first
+    let first_out = true
+    while (step > 0 && value <= last) || (step < 0 && value >= last) {
+        if !first_out { body.push(sep) }
+        body.push("${value}")
+        first_out = false
+        value += step
+    }
+    if !first_out { out("${body}\n") }
+    0u8
+}
+
+/// `bnl [-b a|t|n] [-w WIDTH] [-s SEP] [file]` — number the lines of one input.
+/// `-b t` (default) numbers only non-empty lines, `-b a` numbers every line, `-b n` numbers none.
+pub fn cmd_nl(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let style = "t"
+    let width: u64 = 6
+    let sep = "\t"
+    let path = ""
+    let end_flags = false
+    let i = 0
+    while i < args.len() {
+        let a = args[i]
+        if !end_flags && a == "--" { end_flags = true; i += 1; continue }
+        if !end_flags && a == "-b" && i + 1 < args.len() {
+            style = args[i + 1].clone()
+            i += 2
+            continue
+        }
+        if !end_flags && a == "-w" && i + 1 < args.len() {
+            width = parse_count(args[i + 1]) ?? {
+                err("bnl: invalid width '${args[i + 1]}'\n")
+                return 1u8
+            }
+            i += 2
+            continue
+        }
+        if !end_flags && a == "-s" && i + 1 < args.len() {
+            sep = args[i + 1].clone()
+            i += 2
+            continue
+        }
+        if !end_flags && a.starts_with("-") && a.len() > 1 {
+            err("usage: blood-linux bnl [-b a|t|n] [-w WIDTH] [-s SEP] [file]\n")
+            return 2u8
+        }
+        path = a.clone()
+        i += 1
+    }
+    if style != "a" && style != "t" && style != "n" {
+        err("bnl: -b takes a, t or n\n")
+        return 2u8
+    }
+    let text = read_text_source(path) ?? {
+        err("bnl: cannot read '${path}'\n")
+        return 1u8
+    }
+    let lines = text_lines(text)
+    let number: i64 = 1
+    let body = ""
+    for i in 0..lines.len() {
+        let line = lines[i]
+        let numbered = style == "a" || (style == "t" && !line.is_empty())
+        if numbered {
+            body.push(pad_left("${number}", width))
+            body.push(sep)
+            number += 1
+        } else {
+            body.push(pad_left("", width + 1))
+        }
+        body.push(line)
+        body.push("\n")
+    }
+    if body.len() > 0 { out(body) }
+    0u8
+}
+
+/// `btee [-a] [file...]` — copy standard input to standard output and to each named file.
+/// `-a` appends instead of replacing the file.
+pub fn cmd_tee(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let append = false
+    let paths = Vec.new<str>()
+    let end_flags = false
+    for a in args {
+        if !end_flags && a == "--" { end_flags = true; continue }
+        if !end_flags && a == "-a" { append = true; continue }
+        paths.push(a.clone())
+    }
+    let buf = read_stdin_all() ?? {
+        err("btee: cannot read standard input\n")
+        return 1u8
+    }
+    let data = std.bytes.Bytes.to_str(buf) ?? ""
+    out(data)
+    let failed = false
+    for i in 0..paths.len() {
+        let path = paths[i].clone()
+        if append && file_exists(path) {
+            let prev = std.sys.Fs.read_text(path) catch {
+                std.sys.IoError { .. } | std.Malformed { .. } => {
+                    err("btee: cannot read '${path}'
+")
+                    failed = true
+                    continue
+                }
+            }
+            std.sys.write_text(path, "${prev}${data}") catch { std.sys.IoError { .. } => {
+                err("btee: cannot write '${path}'
+")
+                failed = true
+            } }
+        } else {
+            std.sys.write_text(path, data) catch { std.sys.IoError { .. } => {
+                err("btee: cannot write '${path}'
+")
+                failed = true
+            } }
+        }
+    }
+    if failed { 1u8 } else { 0u8 }
+}
+
+/// Expands a `btr` set: ranges such as `a-z` and the escapes `\n`, `\t`, `\r`, `\\`.
+fn tr_set(text: str) -> Vec<u8> {
+    let out_set = Vec.new<u8>()
+    let i = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == '\\' && i + 1 < text.len() {
+            let next = text.byte(i + 1)
+            if next == 'n' { out_set.push(10u8); i += 2; continue }
+            if next == 't' { out_set.push(9u8); i += 2; continue }
+            if next == 'r' { out_set.push(13u8); i += 2; continue }
+            if next == '\\' { out_set.push(92u8); i += 2; continue }
+            out_set.push(next)
+            i += 2
+            continue
+        }
+        if i + 2 < text.len() && text.byte(i + 1) == '-' {
+            let hi = text.byte(i + 2)
+            if hi >= c {
+                let ch = c
+                while ch <= hi {
+                    out_set.push(ch)
+                    ch += 1
+                }
+                i += 3
+                continue
+            }
+        }
+        out_set.push(c)
+        i += 1
+    }
+    out_set
+}
+
+/// `btr [-d] set1 [set2]` — translate the bytes of set1 into set2 (ranges and escapes allowed).
+/// `-d set1` deletes those bytes instead.
+pub fn cmd_tr(args: [str]) -> u8 needs { std.sys.Stdio } {
+    let del = false
+    let sets = Vec.new<str>()
+    let end_flags = false
+    for a in args {
+        if !end_flags && a == "--" { end_flags = true; continue }
+        if !end_flags && a == "-d" { del = true; continue }
+        if !end_flags && a.starts_with("-") && a.len() > 1 && sets.len() == 0 {
+            err("usage: blood-linux btr [-d] set1 [set2]\n")
+            return 2u8
+        }
+        sets.push(a.clone())
+    }
+    if sets.len() == 0 || (!del && sets.len() != 2) || (del && sets.len() != 1) {
+        err("usage: blood-linux btr [-d] set1 [set2]\n")
+        return 2u8
+    }
+    let from = tr_set(sets[0])
+    let to: Vec<u8> = if del { Vec.new<u8>() } else { tr_set(sets[1]) }
+    let buf = read_stdin_all() ?? {
+        err("btr: cannot read standard input\n")
+        return 1u8
+    }
+    let text = std.bytes.Bytes.to_str(buf) ?? ""
+    let result = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let hit: i64 = -1
+        for j in 0..from.len() {
+            if from[j] == c { hit = j.to_i64(); break }
+        }
+        if hit < 0 {
+            result.push_byte(c)
+        } else if !del {
+            let slot = hit.to_u64()
+            if slot < to.len() { result.push_byte(to[slot]) } else { result.push_byte(to[to.len() - 1]) }
+        }
+    }
+    out(std.bytes.Bytes.to_str(result) ?? "")
+    0u8
+}
+
+/// `buniq [-c] [-d] [-u] [file]` — collapse adjacent repeated lines.
+/// `-c` prefixes the count, `-d` prints only repeated lines, `-u` prints only single ones.
+pub fn cmd_uniq(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let count = false
+    let only_dup = false
+    let only_unique = false
+    let path = ""
+    let end_flags = false
+    for a in args {
+        if !end_flags && a == "--" { end_flags = true; continue }
+        if !end_flags && a == "-c" { count = true; continue }
+        if !end_flags && a == "-d" { only_dup = true; continue }
+        if !end_flags && a == "-u" { only_unique = true; continue }
+        if !end_flags && a.starts_with("-") && a.len() > 1 {
+            err("usage: blood-linux buniq [-c] [-d] [-u] [file]\n")
+            return 2u8
+        }
+        path = a.clone()
+    }
+    let text = read_text_source(path) ?? {
+        err("buniq: cannot read '${path}'\n")
+        return 1u8
+    }
+    let lines = text_lines(text)
+    let body = ""
+    let current = ""
+    let seen: u64 = 0
+    for i in 0..lines.len() {
+        let line = lines[i]
+        if seen > 0 && line == current {
+            seen += 1
+            continue
+        }
+        if seen > 0 { uniq_emit(mut body, current, seen, count, only_dup, only_unique) }
+        current = line.clone()
+        seen = 1u64
+    }
+    if seen > 0 { uniq_emit(mut body, current, seen, count, only_dup, only_unique) }
+    if body.len() > 0 { out(body) }
+    0u8
+}
+
+priv fn uniq_emit(mut body: str, line: str, seen: u64, count: bool, only_dup: bool, only_unique: bool) {
+    if only_dup && seen < 2 { return }
+    if only_unique && seen > 1 { return }
+    if count {
+        body.push(pad_left("${seen}", 7))
+        body.push(" ")
+    }
+    body.push(line)
+    body.push("\n")
+}
+
+/// True when `path` exists on the filesystem the tool can see.
+fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+/// Parses a `bcut` list such as `1-3,5,8-` into inclusive 1-based ranges.
+fn cut_ranges(spec: str) -> Vec<(u64, u64)> {
+    let out_ranges = Vec.new<(u64, u64)>()
+    for part in std.text.split(spec, ",") {
+        let item = part.trim()
+        if item.is_empty() { continue }
+        let dash = std.text.find(item, "-") catch {
+            std.NotFound { .. } => {
+                let n = parse_count(item) ?? 0u64
+                if n > 0 { out_ranges.push((n, n)) }
+                continue
+            }
+        }
+        let left = item[0..dash].clone()
+        let right = item[dash + 1..item.len()].clone()
+        let lo = if left.is_empty() { 1u64 } else { parse_count(left) ?? 0u64 }
+        let hi = if right.is_empty() { 4294967295u64 } else { parse_count(right) ?? 0u64 }
+        if lo > 0 && hi >= lo { out_ranges.push((lo, hi)) }
+    }
+    out_ranges
+}
+
+/// Cuts one line by byte ranges; every range is printed in the order given.
+fn cut_bytes(line: str, ranges: Vec<(u64, u64)>) -> str {
+    let piece = ""
+    for i in 0..ranges.len() {
+        let lo = ranges[i].0 - 1
+        let hi = ranges[i].1
+        if lo >= line.len() { continue }
+        let end = if hi < line.len() { hi } else { line.len() }
+        piece.push(line[lo..end].clone())
+    }
+    piece
+}
+
+/// Cuts one line by delimiter-separated fields.
+fn cut_fields(line: str, ranges: Vec<(u64, u64)>, delim: str) -> str {
+    let fields = std.text.split(line, delim)
+    let piece = ""
+    let first = true
+    for i in 0..ranges.len() {
+        let lo = ranges[i].0
+        let hi = ranges[i].1
+        for n in lo..=hi {
+            if n == 0 || n > fields.len() { continue }
+            if !first { piece.push(delim) }
+            piece.push(fields[n - 1].clone())
+            first = false
+        }
+    }
+    piece
+}
+
+/// `bcut -c LIST | -f LIST [-d CHAR] [file...]` — select bytes (`-c`) or delimiter-separated
+/// fields (`-f`) from every line of the input, e.g. `bcut -c 1-5,8` or `bcut -f 2,4 -d ,`.
+pub fn cmd_cut(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let spec = ""
+    let by_field = false
+    let delim = "\t"
+    let paths = Vec.new<str>()
+    let end_flags = false
+    let i = 0
+    while i < args.len() {
+        let a = args[i]
+        if !end_flags && a == "--" { end_flags = true; i += 1; continue }
+        if !end_flags && (a == "-c" || a == "-f") && i + 1 < args.len() {
+            by_field = a == "-f"
+            spec = args[i + 1].clone()
+            i += 2
+            continue
+        }
+        if !end_flags && a == "-d" && i + 1 < args.len() {
+            delim = args[i + 1].clone()
+            i += 2
+            continue
+        }
+        if !end_flags && a.starts_with("-") && a.len() > 1 {
+            err("usage: blood-linux bcut -c LIST | -f LIST [-d CHAR] [file...]\n")
+            return 2u8
+        }
+        paths.push(a.clone())
+        i += 1
+    }
+    if spec.is_empty() {
+        err("usage: blood-linux bcut -c LIST | -f LIST [-d CHAR] [file...]\n")
+        return 2u8
+    }
+    let ranges = cut_ranges(spec)
+    if ranges.len() == 0 {
+        err("bcut: invalid list '${spec}'\n")
+        return 1u8
+    }
+    let failed = false
+    if paths.len() == 0 {
+        let text = read_text_source("") ?? ""
+        cut_stream(text, by_field, ranges, delim)
+    }
+    for i in 0..paths.len() {
+        let path = paths[i].clone()
+        let text = read_text_source(path) ?? {
+            err("bcut: cannot read '${path}'\n")
+            failed = true
+            continue
+        }
+        cut_stream(text, by_field, ranges, delim)
+    }
+    if failed { 1u8 } else { 0u8 }
+}
+
+fn cut_stream(text: str, by_field: bool, ranges: Vec<(u64, u64)>, delim: str) needs { std.sys.Stdio } {
+    let body = ""
+    for line in text_lines(text) {
+        if by_field { body.push(cut_fields(line, ranges, delim)) } else { body.push(cut_bytes(line, ranges)) }
+        body.push("\n")
+    }
+    if body.len() > 0 { out(body) }
+}
+
+/// `brealpath [path...]` — print each path as an absolute path with `.` and `..` removed.
+pub fn cmd_realpath(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let paths = operands(args)
+    if paths.len() == 0 {
+        err("usage: blood-linux brealpath [path...]\n")
+        return 2u8
+    }
+    let failed = false
+    for i in 0..paths.len() {
+        let path = paths[i].clone()
+        let resolved = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => {
+            err("brealpath: cannot resolve '${path}'\n")
+            failed = true
+            continue
+        } }
+        out("${resolved}\n")
+    }
+    if failed { 1u8 } else { 0u8 }
+}

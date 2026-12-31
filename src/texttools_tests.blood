@@ -1,0 +1,127 @@
+namespace blinux
+
+test "bseq prints an inclusive sequence and honours a step" {
+    provide { std.sys.Stdio.Capture } {
+        assert cmd_seq(["3"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "1\n2\n3\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_seq(["2", "2", "6"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "2\n4\n6\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_seq(["3", "1"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "3\n2\n1\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_seq(["-s", ",", "1", "3"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "1,2,3\n"
+    }
+}
+
+test "bseq rejects a zero step and a non-number" {
+    provide { std.sys.Stdio.Capture } {
+        assert cmd_seq(["1", "0", "3"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bseq: step must not be zero\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_seq(["abc"]) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()? == "bseq: invalid number 'abc'\n"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert cmd_seq([]) == 2u8
+    }
+}
+
+test "bnl numbers non-empty lines by default and all lines with -b a" {
+    provide { std.sys.Stdio.Capture, std.sys.Fs.Empty } {
+        std.sys.Stdio.Capture.feed_text("alpha\n\nbeta\n")
+        assert cmd_nl([]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "     1\talpha\n       \t\n     2\tbeta\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("alpha\n\nbeta\n")
+        assert cmd_nl(["-b", "a", "-w", "2"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == " 1\talpha\n 2\t\n 3\tbeta\n"
+    }
+}
+
+test "btee writes standard input to stdout and to files, appending with -a" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("hello\n")
+        assert cmd_tee(["/one.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "hello\n"
+        assert std.sys.Fs.read_text("/one.txt")? == "hello\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("more\n")
+        assert cmd_tee(["-a", "/one.txt"]) == 0u8
+        assert std.sys.Fs.read_text("/one.txt")? == "hello\nmore\n"
+    }
+}
+
+test "btr translates and deletes bytes, expanding ranges and escapes" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("abc\n")
+        assert cmd_tr(["a-c", "x-z"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "xyz\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("a b\tc\n")
+        assert cmd_tr(["-d", " \t"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "abc\n"
+    }
+}
+
+test "buniq collapses repeats and counts them" {
+    provide { std.sys.Stdio.Capture, std.sys.Fs.Empty } {
+        std.sys.Stdio.Capture.feed_text("a\na\nb\na\n")
+        assert cmd_uniq([]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\nb\na\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("a\na\nb\n")
+        assert cmd_uniq(["-c"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "      2 a\n      1 b\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("a\na\nb\n")
+        assert cmd_uniq(["-d"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "a\n"
+    }
+}
+
+test "bcut selects byte columns and fields" {
+    provide { std.sys.Stdio.Capture, std.sys.Fs.Empty } {
+        std.sys.Stdio.Capture.feed_text("hello\n")
+        assert cmd_cut(["-c", "1-3,5"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "helo\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("a:b:c\n")
+        assert cmd_cut(["-f", "2,3", "-d", ":"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "b:c\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("one two three\n")
+        assert cmd_cut(["-d", " ", "-f", "1", "-c", "1"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "o\n"
+    }
+}
+
+test "bcut range parsing and byte cutting" {
+    let ranges = cut_ranges("1-3,5")
+    assert ranges.len() == 2
+    assert ranges[0].0 == 1u64
+    assert ranges[0].1 == 3u64
+    assert ranges[1].0 == 5u64
+    assert cut_bytes("abcdef", ranges) == "abce"
+    let open_range = cut_ranges("3-")
+    assert cut_bytes("abcdef", open_range) == "cdef"
+}
+
+test "brealpath resolves a path" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/dir/file.txt", "x")?
+        assert cmd_realpath(["/dir/file.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "/dir/file.txt\n"
+        assert cmd_realpath([]) == 2u8
+    }
+}
+
+test "text_lines drops the trailing newline and split helpers behave" {
+    let lines = text_lines("a\nb\n")
+    assert lines.len() == 2
+    assert lines[0] == "a"
+    assert text_lines("").len() == 0
+    assert text_lines("a\r\nb").len() == 2
+    assert text_lines("a\r\nb")[0] == "a"
+}

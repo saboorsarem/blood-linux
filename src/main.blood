@@ -29,10 +29,11 @@ pub fn tool_from_program(program: str) -> str {
 pub const VERSION: str = "0.1.0"
 
 /// The tools this build carries, in help order.
-pub const TOOLS: [str; 20] = [
+pub const TOOLS: [str; 27] = [
     "bls", "bcat", "becho", "bstat", "bwc", "bhead", "btail", "benv", "buname",
     "bmkdir", "brmdir", "btouch", "brm", "bcp", "bmv", "bdirname", "bbasename",
     "bsleep", "btrue", "bfalse",
+    "bseq", "bnl", "btee", "btr", "buniq", "bcut", "brealpath",
 ]
 
 /// Runs the command line the process was started with: when `program` names a tool, every word of
@@ -82,6 +83,13 @@ pub fn dispatch(tool: str, rest: Vec<str>) -> u8
     if tool == "bsleep" { return cmd_sleep(rest) }
     if tool == "btrue" { return cmd_true(rest) }
     if tool == "bfalse" { return cmd_false(rest) }
+    if tool == "bseq" { return cmd_seq(rest) }
+    if tool == "bnl" { return cmd_nl(rest) }
+    if tool == "btee" { return cmd_tee(rest) }
+    if tool == "btr" { return cmd_tr(rest) }
+    if tool == "buniq" { return cmd_uniq(rest) }
+    if tool == "bcut" { return cmd_cut(rest) }
+    if tool == "brealpath" { return cmd_realpath(rest) }
     if tool == "--version" || tool == "-v" || tool == "version" {
         out("blood-linux ${VERSION}\n")
         return 0u8
@@ -124,6 +132,13 @@ pub fn tool_usage(tool: str) -> str {
     if tool == "bsleep" { return "usage: blood-linux bsleep <number>[ms|s|m|h|d]\n" }
     if tool == "btrue" { return "usage: blood-linux btrue   (exit 0)\n" }
     if tool == "bfalse" { return "usage: blood-linux bfalse   (exit 1)\n" }
+    if tool == "bseq" { return "usage: blood-linux bseq [-s SEP] [first [step]] last\n" }
+    if tool == "bnl" { return "usage: blood-linux bnl [-b a|t|n] [-w WIDTH] [-s SEP] [file]\n" }
+    if tool == "btee" { return "usage: blood-linux btee [-a] [file...]\n" }
+    if tool == "btr" { return "usage: blood-linux btr [-d] set1 [set2]\n" }
+    if tool == "buniq" { return "usage: blood-linux buniq [-c] [-d] [-u] [file]\n" }
+    if tool == "bcut" { return "usage: blood-linux bcut -c LIST | -f LIST [-d CHAR] [file...]\n" }
+    if tool == "brealpath" { return "usage: blood-linux brealpath [path...]\n" }
     "usage: blood-linux <tool> [args...]\n"
 }
 
@@ -206,6 +221,35 @@ pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
     if tool == "bsleep" {
         out("  seconds with an optional unit: 2, 0.25, 500ms, 1.5s, 2m, 1h, 1d\n")
     }
+    if tool == "bseq" {
+        out("  one, two or three numbers: last, first last, or first step last\n")
+        out("  -s SEP  separator between numbers (default a newline)\n")
+    }
+    if tool == "bnl" {
+        out("  -b t  number non-empty lines (default)   -b a  number every line   -b n  none\n")
+        out("  -w WIDTH  number column width (default 6)   -s SEP  separator (default a tab)\n")
+    }
+    if tool == "btee" {
+        out("  copies standard input to standard output and to each file named\n")
+        out("  -a  append to the files instead of replacing them\n")
+    }
+    if tool == "btr" {
+        out("  translates set1 into set2; ranges a-z and the escapes \\n \\t \\r \\\\ apply\n")
+        out("  -d set1  delete those bytes instead of translating them\n")
+    }
+    if tool == "buniq" {
+        out("  collapses adjacent repeated lines; the input is one file or standard input\n")
+        out("  -c  prefix each line with how many times it occurred\n")
+        out("  -d  print only repeated lines   -u  print only single ones\n")
+    }
+    if tool == "bcut" {
+        out("  -c LIST  keep these byte columns, e.g. 1-5,8 or 3-\n")
+        out("  -f LIST  keep these delimiter-separated fields, counted from 1\n")
+        out("  -d CHAR  field delimiter for -f (default a tab)\n")
+    }
+    if tool == "brealpath" {
+        out("  prints each path resolved to an absolute path with . and .. removed\n")
+    }
 }
 
 /// The overall usage text listed by `--help` and with no arguments.
@@ -235,6 +279,13 @@ pub fn print_help() needs { std.sys.Stdio } {
     out("  bsleep <duration>                pause, e.g. 2, 0.25, 500ms\n")
     out("  btrue                            exit 0\n")
     out("  bfalse                           exit 1\n")
+    out("  bseq [-s SEP] [first [step]] last  print a sequence of numbers\n")
+    out("  bnl [-batnw] [file]               number lines\n")
+    out("  btee [-a] [file...]               copy input to stdout and files\n")
+    out("  btr [-d] set1 [set2]              translate or delete bytes\n")
+    out("  buniq [-cdu] [file]               collapse repeated lines\n")
+    out("  bcut -c|-f LIST [-d CHAR] [file]  select byte columns or fields\n")
+    out("  brealpath [path...]               absolute, normalised path\n")
     out("\n")
     out("  --version                        print the version\n")
     out("  <tool> --help                    usage for one tool\n")

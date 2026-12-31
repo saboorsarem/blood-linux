@@ -12,7 +12,7 @@ export LC_ALL=C
 BIN=${1:-./blood-linux}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 if [ ! -x "$BIN" ]; then printf 'conformance: %s is not executable\n' "$BIN" >&2; exit 2; fi
-for ref in ls cat wc head tail echo mkdir rmdir rm cp mv touch basename dirname; do
+for ref in ls cat wc head tail echo mkdir rmdir rm cp mv touch basename dirname seq nl tr uniq cut tee realpath; do
     if ! command -v "$ref" >/dev/null 2>&1; then
         printf 'conformance: coreutils %s is missing\n' "$ref" >&2
         exit 2
@@ -269,6 +269,55 @@ ref mv mv-ref2.txt mvdir-ref
 ours bmv mv-ours2.txt mvdir-ours
 same "bmv into a directory keeps the content" "$(cat mvdir-ours/*)" "$(cat mvdir-ref/*)"
 status_is "bmv missing source" "$(status_of mv no-such.txt y-ref.txt)" "$(status_of "$BIN" bmv no-such.txt y-ours.txt)"
+
+# --- bseq vs seq -------------------------------------------------------------
+same "bseq one number" "$(ours bseq 5)" "$(ref seq 5)"
+same "bseq first last" "$(ours bseq 4 7)" "$(ref seq 4 7)"
+same "bseq first step last" "$(ours bseq 10 3 22)" "$(ref seq 10 3 22)"
+same "bseq descending" "$(ours bseq 3 1)" "$(ref seq 3 1)"
+same "bseq -s separates" "$(ours bseq -s , 1 4)" "$(ref seq -s , 1 4)"
+same "bseq empty range prints nothing" "$(ours bseq 5 1)" "$(ref seq 5 1)"
+status_is "bseq zero step" "$(status_of seq 1 0 3)" "$(status_of "$BIN" bseq 1 0 3)"
+
+# --- bnl vs nl ---------------------------------------------------------------
+same "bnl default numbers non-empty lines" "$(ours bnl lines.txt)" "$(ref nl lines.txt)"
+same "bnl numbers everything with -b a" "$(ours bnl -b a lines.txt)" "$(ref nl -b a lines.txt)"
+same "bnl -b n numbers nothing" "$(ours bnl -b n lines.txt)" "$(ref nl -b n lines.txt)"
+same "bnl -w narrows the column" "$(ours bnl -b a -w 2 lines.txt)" "$(ref nl -b a -w 2 lines.txt)"
+same "bnl standard input" "$(ours bnl < words.txt)" "$(ref nl < words.txt)"
+
+# --- btr vs tr ---------------------------------------------------------------
+same "btr translates a range" "$(printf 'abcxyz\n' | "$BIN" btr a-c x-z)" "$(printf 'abcxyz\n' | ref tr a-c x-z)"
+same "btr deletes bytes" "$(printf 'a b\tc\n' | "$BIN" btr -d ' \t')" "$(printf 'a b\tc\n' | ref tr -d ' \t')"
+same "btr maps upper to lower" "$(printf 'Hello\n' | "$BIN" btr A-Z a-z)" "$(printf 'Hello\n' | ref tr A-Z a-z)"
+
+# --- buniq vs uniq -----------------------------------------------------------
+printf 'a\na\nb\na\nc\nc\n' > repeats.txt
+same "buniq default" "$(ours buniq repeats.txt)" "$(ref uniq repeats.txt)"
+same "buniq -c counts" "$(ours buniq -c repeats.txt)" "$(ref uniq -c repeats.txt)"
+same "buniq -d repeats only" "$(ours buniq -d repeats.txt)" "$(ref uniq -d repeats.txt)"
+same "buniq -u singles only" "$(ours buniq -u repeats.txt)" "$(ref uniq -u repeats.txt)"
+same "buniq standard input" "$(ours buniq < repeats.txt)" "$(ref uniq < repeats.txt)"
+
+# --- bcut vs cut -------------------------------------------------------------
+printf 'alpha:beta:gamma:delta\n' > fields.txt
+same "bcut -c single column" "$(ours bcut -c 2 fields.txt)" "$(ref cut -c 2 fields.txt)"
+same "bcut -c a range" "$(ours bcut -c 1-3,5 fields.txt)" "$(ref cut -c 1-3,5 fields.txt)"
+same "bcut -c open range" "$(ours bcut -c 4- fields.txt)" "$(ref cut -c 4- fields.txt)"
+same "bcut -f fields" "$(ours bcut -f 2,4 -d : fields.txt)" "$(ref cut -f 2,4 -d : fields.txt)"
+same "bcut -f default tab" "$(printf 'a\tb\tc\n' | "$BIN" bcut -f 2)" "$(printf 'a\tb\tc\n' | ref cut -f 2)"
+same "bcut standard input" "$(ours bcut -c 1-3 < lines.txt)" "$(ref cut -c 1-3 < lines.txt)"
+
+# --- btee vs tee -------------------------------------------------------------
+same "btee stdout matches tee" "$(printf 'data\n' | "$BIN" btee tee-ours.txt)" "$(printf 'data\n' | ref tee tee-ref.txt)"
+same "btee file content" "$(cat tee-ours.txt)" "$(cat tee-ref.txt)"
+same "btee -a appends" "$(printf 'more\n' | "$BIN" btee -a tee-ours.txt >/dev/null; cat tee-ours.txt)" "$(printf 'more\n' | ref tee -a tee-ref.txt >/dev/null; cat tee-ref.txt)"
+
+# --- brealpath vs realpath ---------------------------------------------------
+mkdir -p rp/sub
+printf 'x\n' > rp/sub/file.txt
+same "brealpath of a file" "$(ours brealpath rp/sub/file.txt)" "$(ref realpath rp/sub/file.txt)"
+same "brealpath removes dot segments" "$(ours brealpath ./rp/./sub/../sub/file.txt)" "$(ref realpath ./rp/./sub/../sub/file.txt)"
 
 printf 'conformance: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
