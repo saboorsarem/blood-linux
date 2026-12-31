@@ -1,6 +1,6 @@
 # Known gaps and limitations
 
-Everything below is a real limit of `blood-linux` v0.1.0 on Blood 0.0.26, observed rather than
+Everything below is a real limit of `blood-linux` v0.1.0 on Blood 0.0.28, observed rather than
 assumed. Each entry says what happens today, what a user can do instead, and whether the fix is in
 this repository or in Blood. `BLOCKED` means the standard library or the package format does not
 offer the call; `OPEN` means it is our own work and a later pass can do it.
@@ -10,7 +10,7 @@ the metadata `std.sys.Stat` does not carry. Since the Phase 0 pass, `bhead`/`bta
 several files and signed counts, `bmv`/`bcp` take `-i` and `-n`, and every path-taking tool honours
 `--`.
 
-## BLOCKED by Blood 0.0.26
+## BLOCKED by Blood 0.0.28
 
 ### B1 — `bstat` cannot show owner, group, access time or block counts
 

@@ -28,7 +28,7 @@
 
 The documents around this one: [DESIGN.md](DESIGN.md) (the model), [SYSCALLS.md](SYSCALLS.md)
 (coverage), [BUGS.md](BUGS.md) (known limits), [ROADMAP.md](ROADMAP.md) (the plan) and
-[GAP_ANALYSIS.md](../GAP_ANALYSIS.md) (what Blood 0.0.26 blocks and why).
+[GAP_ANALYSIS.md](../GAP_ANALYSIS.md) (what Blood 0.0.28 blocks and why).
 
 ## Capabilities
 
