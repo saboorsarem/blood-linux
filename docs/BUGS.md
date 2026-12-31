@@ -97,8 +97,9 @@ error, `y`/`Y` to go ahead). Inside a `bcp -r` walk every file is checked too: `
 existing file quietly like `cp -n`, `-i` asks per file. Declining inside a tree still exits 0.
 
 The verbose output is ours, not GNU's wording (`removed 'x'`, `copied 'a' -> 'b'`,
-`renamed 'a' -> 'b'`, where GNU `cp -v` prints `'a' -> 'b'` without the verb), and `brm -v` names
-each removed directory rather than walking the tree with one line per file as `rm -rv` does.
+`renamed 'a' -> 'b'`, where GNU `cp -v` prints `'a' -> 'b'` without the verb). `brm -rv` now walks
+the tree and names each file before its directory, the way `rm -rv` does; `brm -v` on a tree without
+`-r` is still the plain refusal.
 
 ### B10 — `bcp` preserves times but not directory modes
 

@@ -38,7 +38,7 @@ Left over from this phase, all doable with what Blood 0.0.28 already exposes:
 | Item | Why | Where |
 | --- | --- | --- |
 | `bhead`/`btail --follow` / `-s` | `tail -f` needs a polling loop over a clock the tool does not own (BUGS B12); `btail -f` now explains this and exits 2 | `src/head.blood` |
-| `brm -rv` per-file listing | `brm -v` names the tree, not each file inside it (BUGS B9) | `src/fsops.blood` |
+
 | grow the conformance harness further | each new check is a bug that cannot come back | `tests/conformance.sh` |
 
 Exit criterion: no `OPEN` item left in [BUGS.md](BUGS.md) for the existing tools except those

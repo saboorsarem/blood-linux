@@ -501,6 +501,19 @@ test "brm -v prints every path it removed" {
     }
 }
 
+test "brm -rv names every file in the tree" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/tree/a.txt", "a")?
+        std.sys.write_text("/tree/sub/b.txt", "b")?
+        assert cmd_rm(["-rv", "/tree"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "removed '/tree/a.txt'
+removed '/tree/sub/b.txt'
+removed '/tree/sub'
+removed '/tree'
+"
+    }
+}
+
 test "bcp and bmv name every file they move under -v" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.write_text("/src.txt", "s\n")?

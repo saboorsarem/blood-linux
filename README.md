@@ -419,8 +419,8 @@ Linux x86-64 build, the integration tests, and the coreutils conformance tests o
 - `bcp` refuses symbolic links rather than following or recreating them, preserves a file's
   modification time, and falls back to copy-then-delete when `rename(2)` cannot cross a filesystem
   boundary. `-i`/`-n` check the destination named on the command line and, inside a `bcp -r` tree,
-  each file (`-n` skips quietly there, `-i` asks per file). `brm -v` names the tree it removed rather
-  than each file in it, and the `-v` wording is project-specific.
+  each file (`-n` skips quietly there, `-i` asks per file). `brm -rv` names every file it removes,
+  before the directory that held it, and the `-v` wording is project-specific.
 - `bls -s` and `btail -f`/`--follow` are refused with an explanation and exit 2 rather than ignored:
   the block count is not on `std.sys.Stat` and following a file needs a polling clock the tool does
   not own.

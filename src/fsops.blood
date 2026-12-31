@@ -96,6 +96,34 @@ pub fn touch_one(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 
 /// `brm [-f] [-i] [-r] [-v] <path>...` — remove files. `-f` ignores missing paths, `-i` asks before
 /// each removal, `-r` removes directory trees, `-v` prints `removed 'path'` for each path that went.
+/// Removes `path` and everything under it, naming each entry it removes the way `rm -rv` does:
+/// children first, so the line for a directory comes after the lines for its contents. Symlinks
+/// are entries, never descended into. Answers `false` after printing the error when a step fails.
+priv fn remove_walk(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let st = lstat_opt(path)
+    let is_dir = match st { .Some(s) => s.kind is .Dir, .None => false }
+    if st is .None { return true }
+    let ok = true
+    if is_dir {
+        let entries = std.sys.Fs.list(path) catch { std.sys.IoError { .. } => {
+            err("brm: cannot remove '${path}'
+")
+            return false
+        } }
+        for i in 0..entries.len() {
+            if !remove_walk(join_path(path, entries[i].name.clone())) { ok = false }
+        }
+    }
+    std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => {
+        err("brm: cannot remove '${path}'
+")
+        return false
+    } }
+    out("removed '${path}'
+")
+    ok
+}
+
 pub fn cmd_rm(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let a = parse_rm_args(args)
     if a.paths.len() == 0 {
@@ -135,6 +163,7 @@ priv fn rm_one(path: str, force: bool, interactive: bool, recursive: bool, verbo
         },
         .None => {},
     }
+    if recursive && verbose { return remove_walk(path) }
     if recursive {
         std.sys.Fs.remove_tree(path) catch { std.sys.IoError { .. } => {
             err("brm: cannot remove '${path}'\n")

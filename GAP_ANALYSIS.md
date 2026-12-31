@@ -119,8 +119,8 @@ executable files (`*`), but a fifo (`|`) or a socket (`=`) cannot be told from a
   because `std.sys.Stat` carries `modified` only, and a directory made by `bcp -r` still gets the
   default mode (`make_dir_all` takes no mode, and a second `create_dir_mode` call fails `EEXIST`).
 - `btail` has no `--follow` or `-s` and refuses those flags with an explanation (the polling clock
-  is not the tool's); `brm -v` names the tree it removed rather than each file inside it, and the
-  `-v` wording (`copied 'a' -> 'b'`) is ours rather than GNU's.
+  is not the tool's); `brm -rv` now names each file before its directory, and the `-v` wording
+  (`copied 'a' -> 'b'`) is ours rather than GNU's.
 - `bhead`/`btail` take several operands, signed counts and stream: `head` stops at its limit,
   `tail` keeps only its tail (and `-n +N` stops early). `bcat` and `bwc` stream.
 

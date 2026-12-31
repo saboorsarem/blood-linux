@@ -200,11 +200,11 @@ Everything else — `bcat`, the numbers `bwc` counts, `bhead`/`btail` byte-for-b
 
 ## Testing strategy
 
-- **Blood unit tests** (`src/*_tests.blood`, 108 tests) run the `cmd_*` functions against
+- **Blood unit tests** (`src/*_tests.blood`, 109 tests) run the `cmd_*` functions against
   `MemFs`, `Stdio.Capture`, `Env.Fixed` and `Clock.Test`, asserting stdout, stderr and the exit
   code. Pure helpers (`dirname_of`, `basename_of`, `wc_feed`, `head_cut`, `tail_start`,
   `compare_at`, `color_enabled`) are tested directly.
-- **Shell integration tests** (`tests/integration.sh`, 337 assertions) run the compiled binary
+- **Shell integration tests** (`tests/integration.sh`, 339 assertions) run the compiled binary
   against a temporary directory to cover what only a real process shows: arguments, exit statuses,
   colours on a pipe, permission errors, symlinks, and the wall time of `bsleep`.
 - **Conformance tests** (`tests/conformance.sh`, 191 comparisons) run the same fixtures through GNU

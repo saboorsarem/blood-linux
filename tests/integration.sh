@@ -783,5 +783,11 @@ check "btail -f reports the blocked flag" "2" "$("$BIN" btail -f "$work/mt-src.t
 contains "btail -f explains itself" "needs a polling clock" "$(cat "$work/err.txt")"
 check "bls still accepts a path that starts with a dash after --" "0" "$("$BIN" bls -- "$work/mt-src.txt" >/dev/null 2>&1; echo $?)"
 
+mkdir -p "$work/rv-tree/sub"
+printf 'a\n' > "$work/rv-tree/a.txt"
+printf 'b\n' > "$work/rv-tree/sub/b.txt"
+check "brm -rv lists every file it removes" "$(printf "removed '%s'\nremoved '%s'\nremoved '%s'\nremoved '%s'" "$work/rv-tree/a.txt" "$work/rv-tree/sub/b.txt" "$work/rv-tree/sub" "$work/rv-tree")" "$("$BIN" brm -rv "$work/rv-tree")"
+check "brm -rv removed the tree" "1" "$([ -e "$work/rv-tree" ] && echo 0 || echo 1)"
+
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
