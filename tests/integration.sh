@@ -697,5 +697,40 @@ check "bcp -ri keeps the file on no" "old" "$(cat "$work/treeB/treeA/keep.txt")"
 printf 'y\ny\n' | "$BIN" bcp -ri "$work/treeA" "$work/treeB" 2>/dev/null
 check "bcp -ri replaces on yes" "new" "$(cat "$work/treeB/treeA/keep.txt")"
 
+# --- text tools: bseq bnl btee btr buniq bcut brealpath -----------------------
+printf 'a\nb\nb\nc\n' > "$work/reps.txt"
+printf 'k1:v1:v2\nk2:v3:v4\n' > "$work/fields.txt"
+check "bseq counts to a number" "$(printf '1\n2\n3')" "$("$BIN" bseq 3)"
+check "bseq -s joins with a separator" "1,2,3" "$("$BIN" bseq -s , 3)"
+check "bseq takes first step last" "$(printf '2\n4\n6')" "$("$BIN" bseq 2 2 6)"
+check "bseq zero step exits 1" "1" "$("$BIN" bseq 1 0 3 >/dev/null 2>&1; echo $?)"
+"$BIN" bseq 1 0 3 >/dev/null 2>"$work/err.txt" || true
+contains "bseq zero step message" "bseq: step must not be zero" "$(cat "$work/err.txt")"
+"$BIN" bseq >/dev/null 2>"$work/err.txt" || true
+contains "bseq missing operand prints its usage" "usage: blood-linux bseq" "$(cat "$work/err.txt")"
+check "bnl numbers lines" "$(printf '     1\ta\n     2\tb\n     3\tb\n     4\tc')" "$("$BIN" bnl "$work/reps.txt")"
+check "bnl reads standard input" "     1	only" "$(printf 'only\n' | "$BIN" bnl)"
+check "btr translates a range" "tuvxyz" "$(printf 'abcxyz\n' | "$BIN" btr a-c t-v)"
+check "btr -d deletes characters" "hello" "$(printf 'h-e-l-l-o\n' | "$BIN" btr -d -- -$(printf '\n'))"
+check "buniq drops adjacent repeats" "$(printf 'a\nb\nc')" "$("$BIN" buniq "$work/reps.txt")"
+check "buniq -c counts them" "$(printf '      1 a\n      2 b\n      1 c')" "$("$BIN" buniq -c "$work/reps.txt")"
+check "bcut -f picks fields" "$(printf 'k1:v2\nk2:v4')" "$("$BIN" bcut -f 1,3 -d : "$work/fields.txt")"
+check "bcut -c picks characters" "$(printf 'k1\nk2')" "$("$BIN" bcut -c 1-2 "$work/fields.txt")"
+"$BIN" bcut "$work/fields.txt" >/dev/null 2>"$work/err.txt" || true
+contains "bcut without a list prints its usage" "usage: blood-linux bcut" "$(cat "$work/err.txt")"
+check "bcut rejects an empty selection" "2" "$("$BIN" bcut -c '' "$work/fields.txt" >/dev/null 2>&1; echo $?)"
+check "btee copies stdin to stdout" "piped" "$(printf 'piped\n' | "$BIN" btee "$work/tee.txt")"
+check "btee writes the file too" "piped" "$(cat "$work/tee.txt")"
+printf 'more\n' | "$BIN" btee -a "$work/tee.txt" >/dev/null
+check "btee -a appends" "piped more" "$(tr '\n' ' ' < "$work/tee.txt" | sed 's/ $//')"
+check "btee writes every file operand" "duo" "$(printf 'duo\n' | "$BIN" btee "$work/t1.txt" "$work/t2.txt")"
+check "brealpath resolves a path" "$(cd "$work" && pwd -P)/fields.txt" "$("$BIN" brealpath "$work/fields.txt")"
+check "brealpath resolves dot segments" "$(cd "$work" && pwd -P)/reps.txt" "$("$BIN" brealpath "$work/./sub/../reps.txt")"
+check "brealpath resolves a missing path like realpath" "$(cd "$work" && pwd -P)/absent" "$("$BIN" brealpath "$work/absent")"
+for t in bseq bnl btee btr buniq bcut brealpath; do
+  contains "$t --help prints a usage line" "usage: blood-linux $t" "$("$BIN" "$t" --help)"
+done
+contains "the help index lists bseq" "bseq" "$("$BIN" --help)"
+
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

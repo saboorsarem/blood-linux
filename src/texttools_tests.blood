@@ -41,7 +41,7 @@ test "bnl numbers non-empty lines by default and all lines with -b a" {
 }
 
 test "btee writes standard input to stdout and to files, appending with -a" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
         std.sys.Stdio.Capture.feed_text("hello\n")
         assert cmd_tee(["/one.txt"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "hello\n"
@@ -109,11 +109,23 @@ test "bcut range parsing and byte cutting" {
 }
 
 test "brealpath resolves a path" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
         std.sys.write_text("/dir/file.txt", "x")?
         assert cmd_realpath(["/dir/file.txt"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "/dir/file.txt\n"
         assert cmd_realpath([]) == 2u8
+    }
+}
+
+test "brealpath folds dot segments and missing middles lexically" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.write_text("/dir/file.txt", "x")?
+        assert lexical_absolute("/dir/./sub/../file.txt") == "/dir/file.txt"
+        assert lexical_absolute("/a/../../b") == "/b"
+        assert lexical_absolute("/") == "/"
+        assert cmd_realpath(["/dir/./sub/../file.txt"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "/dir/file.txt
+"
     }
 }
 

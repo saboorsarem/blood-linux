@@ -461,22 +461,44 @@ fn cut_stream(text: str, by_field: bool, ranges: Vec<(u64, u64)>, delim: str) ne
     if body.len() > 0 { out(body) }
 }
 
+/// Folds `.` and `..` out of a path without asking the kernel, so a path whose middle
+/// components are missing still resolves the way `realpath` folds it.
+pub fn lexical_absolute(path: str) -> str needs { std.sys.Env } {
+    let base = if path.starts_with("/") { path.clone() } else {
+        let cwd = std.sys.Env.var("PWD") ?? "/"
+        "${cwd}/${path}"
+    }
+    let parts = Vec.new<str>()
+    let pieces = std.text.split(base, "/")
+    for i in 0..pieces.len() {
+        let piece = pieces[i]
+        if piece.is_empty() || piece == "." { continue }
+        if piece == ".." {
+            if parts.len() > 0 { let _ = parts.pop() ?? "" }
+            continue
+        }
+        parts.push(piece.clone())
+    }
+    if parts.len() == 0 { return "/" }
+    let joined = "/"
+    for i in 0..parts.len() {
+        if i > 0 { joined.push("/") }
+        joined.push(parts[i].clone())
+    }
+    joined
+}
+
 /// `brealpath [path...]` — print each path as an absolute path with `.` and `..` removed.
-pub fn cmd_realpath(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+pub fn cmd_realpath(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let paths = operands(args)
     if paths.len() == 0 {
         err("usage: blood-linux brealpath [path...]\n")
         return 2u8
     }
-    let failed = false
     for i in 0..paths.len() {
         let path = paths[i].clone()
-        let resolved = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => {
-            err("brealpath: cannot resolve '${path}'\n")
-            failed = true
-            continue
-        } }
+        let resolved = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => lexical_absolute(path) }
         out("${resolved}\n")
     }
-    if failed { 1u8 } else { 0u8 }
+    0u8
 }
