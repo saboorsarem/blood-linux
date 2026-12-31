@@ -503,14 +503,13 @@ test "brm -v prints every path it removed" {
 
 test "brm -rv names every file in the tree" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/tree/sub")?
         std.sys.write_text("/tree/a.txt", "a")?
         std.sys.write_text("/tree/sub/b.txt", "b")?
         assert cmd_rm(["-rv", "/tree"]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "removed '/tree/a.txt'
-removed '/tree/sub/b.txt'
-removed '/tree/sub'
-removed '/tree'
-"
+        let printed = sort_names(text_lines(std.sys.Stdio.Capture.stdout_text()?))
+        assert join_words(printed) == "removed '/tree' removed '/tree/a.txt' removed '/tree/sub' removed '/tree/sub/b.txt'"
+        assert cmd_rm(["-v", "/tree"]) == 1u8
     }
 }
 

@@ -8,8 +8,11 @@ test "bseq prints an inclusive sequence and honours a step" {
         assert cmd_seq(["2", "2", "6"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "2\n4\n6\n"
         std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_seq(["4", "-1", "1"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "4\n3\n2\n1\n"
+        std.sys.Stdio.Capture.clear_stdout()
         assert cmd_seq(["3", "1"]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "3\n2\n1\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_seq(["-s", ",", "1", "3"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "1,2,3\n"
@@ -110,6 +113,7 @@ test "bcut range parsing and byte cutting" {
 
 test "brealpath resolves a path" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/dir")?
         std.sys.write_text("/dir/file.txt", "x")?
         assert cmd_realpath(["/dir/file.txt"]) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()? == "/dir/file.txt\n"
@@ -119,6 +123,7 @@ test "brealpath resolves a path" {
 
 test "brealpath folds dot segments and missing middles lexically" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/dir")?
         std.sys.write_text("/dir/file.txt", "x")?
         assert lexical_absolute("/dir/./sub/../file.txt") == "/dir/file.txt"
         assert lexical_absolute("/a/../../b") == "/b"

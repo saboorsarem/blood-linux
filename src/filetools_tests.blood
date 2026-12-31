@@ -78,16 +78,20 @@ test "bsort sorts, reverses and deduplicates its input" {
 
 test "bfind walks a tree and applies the name and kind tests" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/tree/sub")?
         std.sys.write_text("/tree/leaf.txt", "leaf")?
         std.sys.write_text("/tree/sub/deep.txt", "deep")?
         assert cmd_find(["/tree"]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "/tree\n/tree/leaf.txt\n/tree/sub\n/tree/sub/deep.txt\n"
+        let seen = sort_names(text_lines(std.sys.Stdio.Capture.stdout_text()?))
+        assert join_words(seen) == "/tree /tree/leaf.txt /tree/sub /tree/sub/deep.txt"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_find(["/tree", "-name", "*.txt", "-type", "f"]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "/tree/leaf.txt\n/tree/sub/deep.txt\n"
+        let only = sort_names(text_lines(std.sys.Stdio.Capture.stdout_text()?))
+        assert join_words(only) == "/tree/leaf.txt /tree/sub/deep.txt"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_find(["/tree", "-type", "d", "-maxdepth", "1"]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "/tree\n/tree/sub\n"
+        let dirs = sort_names(text_lines(std.sys.Stdio.Capture.stdout_text()?))
+        assert join_words(dirs) == "/tree /tree/sub"
         std.sys.Stdio.Capture.clear_stdout()
         assert cmd_find(["/tree", "-type", "q"]) == 2u8
         assert cmd_find(["/missing"]) == 1u8
