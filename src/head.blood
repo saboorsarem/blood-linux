@@ -28,6 +28,12 @@ pub fn cmd_head(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
 /// 1), which streams; the plain and `-N` forms hold only the retained tail in memory. Several files
 /// each get a `==> name <==` header, as GNU `tail` prints them.
 pub fn cmd_tail(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let blocked = blocked_tail_flag(args)
+    if blocked.len() > 0 {
+        err("btail: '${blocked}' needs a polling clock the tool does not own (see docs/BUGS.md B12)
+")
+        return 2u8
+    }
     let a = parse_lines_args(args)
     if a.usage_error {
         err("usage: blood-linux btail [-n N] [-c N] [-qvz] [file]...\n")
@@ -378,4 +384,25 @@ pub fn trim_tail(move buf: std.bytes.Bytes, count: u64, bytes: bool, delim: u8) 
     let out = std.bytes.Bytes.new()
     out.push_bytes(buf.view_of()[len - keep..len])
     out
+}
+
+/// The `btail` flags this build knows about but cannot honour: `-f`, `-F`, `--follow`, `--retry`
+/// and `-s`/`--sleep-interval` need a polling loop over a clock the tool does not own
+/// (docs/BUGS.md B12). Answers the flag as written, or `""`.
+pub fn blocked_tail_flag(args: [str]) -> str {
+    let end_flags = false
+    for i in 0..args.len() {
+        let a = args[i]
+        if !end_flags && a == "--" { end_flags = true; continue }
+        if end_flags || a == "-" || !a.starts_with("-") { continue }
+        if a.starts_with("--") {
+            if a == "--follow" || a == "--retry" || a == "--sleep-interval" || a.starts_with("--sleep-interval=") || a == "--pid" { return a.clone() }
+            continue
+        }
+        for j in 1..a.len() {
+            let ch = a.byte(j)
+            if ch == 'f' || ch == 'F' || ch == 's' { return "-${a[j..j + 1]}" }
+        }
+    }
+    ""
 }

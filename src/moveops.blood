@@ -40,10 +40,32 @@ pub fn cmd_mv(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
     let dest = destination_for(from, to)
     if !replace_allowed("bmv", dest, a.no_clobber, a.interactive) { return 1u8 }
-    std.sys.Fs.rename(from, dest) catch { std.sys.IoError { .. } => {
-        err("bmv: cannot move '${from}' to '${dest}'\n")
-        return 1u8
-    } }
+    let moved = true
+    std.sys.Fs.rename(from, dest) catch { std.sys.IoError { .. } => { moved = false } }
+    if !moved {
+        let recursive = match st { .Some(s) => s.kind is .Dir, .None => false }
+        if !copy_path(from, dest, recursive, false, false, false) {
+            err("bmv: cannot move '${from}' to '${dest}'
+")
+            return 1u8
+        }
+        let removed = true
+        match st {
+            .Some(s) => {
+                if s.kind is .Dir {
+                    std.sys.Fs.remove_tree(from) catch { std.sys.IoError { .. } => { removed = false } }
+                } else {
+                    std.sys.Fs.remove(from) catch { std.sys.IoError { .. } => { removed = false } }
+                }
+            },
+            .None => {},
+        }
+        if !removed {
+            err("bmv: copied '${from}' but cannot remove it
+")
+            return 1u8
+        }
+    }
     if a.verbose { out("renamed '${from}' -> '${dest}'\n") }
     0u8
 }
@@ -117,6 +139,13 @@ priv fn copy_path_at(from: str, to: str, recursive: bool, no_clobber: bool, inte
             let child_from = join_path(from, entries[i].name.clone())
             if !copy_path_at(child_from, join_path(target, entries[i].name.clone()), recursive, no_clobber, interactive, verbose, true) { ok = false }
         }
+        match st {
+            .Some(s) => {
+                std.sys.Fs.set_times(target, .At(s.modified), .At(s.modified)) catch { std.sys.IoError { .. } => err("bcp: cannot preserve the time of '${target}'
+") }
+            },
+            .None => {},
+        }
         return ok
     }
     if lstat_opt(target) is .Some {
@@ -134,6 +163,13 @@ priv fn copy_path_at(from: str, to: str, recursive: bool, no_clobber: bool, inte
     }
     try {
         let _ = std.sys.Fs.copy_file_with(from, target, std.sys.CopyOptions {})?
+        match st {
+            .Some(s) => {
+                std.sys.Fs.set_times(target, .At(s.modified), .At(s.modified)) catch { std.sys.IoError { .. } => err("bcp: cannot preserve the time of '${target}'
+") }
+            },
+            .None => {},
+        }
         if verbose { out("copied '${from}' -> '${target}'\n") }
         true
     } catch {

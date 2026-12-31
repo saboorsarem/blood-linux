@@ -12,6 +12,12 @@ pub struct LsEntry {
 /// Symbolic links are never followed: `-l` shows `name -> target`, and `-R` does not descend
 /// into a link, so a link loop cannot trap the listing.
 pub fn cmd_ls(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let blocked = blocked_ls_flag(args)
+    if blocked.len() > 0 {
+        err("bls: '${blocked}' needs a block count std.sys.Stat does not carry (see docs/BUGS.md B2)
+")
+        return 2u8
+    }
     let a = parse_ls_args(args)
     a.paint = color_enabled(a.color)
     let paths: Vec<str> = []
@@ -273,4 +279,23 @@ pub fn find_sub(text: str, needle: str) -> u64 {
         if same { return i }
     }
     text.len()
+}
+
+/// The `bls` flags this build knows about but cannot honour: `-s` (blocks) needs a block count
+/// `std.sys.Stat` does not carry (docs/BUGS.md B2). Answers the flag as written, or `""`.
+pub fn blocked_ls_flag(args: [str]) -> str {
+    let end_flags = false
+    for i in 0..args.len() {
+        let a = args[i]
+        if !end_flags && a == "--" { end_flags = true; continue }
+        if end_flags || a == "-" || !a.starts_with("-") { continue }
+        if a.starts_with("--") {
+            if a == "--size" || a == "--blocks" { return a.clone() }
+            continue
+        }
+        for j in 1..a.len() {
+            if a.byte(j) == 's' { return "-s" }
+        }
+    }
+    ""
 }

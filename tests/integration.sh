@@ -765,5 +765,23 @@ done
 contains "the help index lists bsort" "bsort" "$("$BIN" --help)"
 contains "the help index lists bfind" "bfind" "$("$BIN" --help)"
 
+# --- mtime preservation and the documented blocked flags -----------------------
+printf 'm\n' > "$work/mt-src.txt"
+touch -d '2020-01-02 03:04:05' "$work/mt-src.txt"
+"$BIN" bcp "$work/mt-src.txt" "$work/mt-copy.txt"
+check "bcp preserves the modification time" "$(stat -c %Y "$work/mt-src.txt")" "$(stat -c %Y "$work/mt-copy.txt")"
+mkdir -p "$work/mt-tree"
+printf 't\n' > "$work/mt-tree/inner.txt"
+touch -d '2020-01-02 03:04:05' "$work/mt-tree/inner.txt"
+"$BIN" bcp -r "$work/mt-tree" "$work/mt-tree-copy"
+check "bcp -r preserves a file's time" "$(stat -c %Y "$work/mt-tree/inner.txt")" "$(stat -c %Y "$work/mt-tree-copy/inner.txt")"
+check "bls -s reports the blocked flag" "2" "$("$BIN" bls -s "$work" >/dev/null 2>&1; echo $?)"
+"$BIN" bls -s "$work" >/dev/null 2>"$work/err.txt" || true
+contains "bls -s explains itself" "needs a block count" "$(cat "$work/err.txt")"
+check "btail -f reports the blocked flag" "2" "$("$BIN" btail -f "$work/mt-src.txt" >/dev/null 2>&1; echo $?)"
+"$BIN" btail --follow "$work/mt-src.txt" >/dev/null 2>"$work/err.txt" || true
+contains "btail -f explains itself" "needs a polling clock" "$(cat "$work/err.txt")"
+check "bls still accepts a path that starts with a dash after --" "0" "$("$BIN" bls -- "$work/mt-src.txt" >/dev/null 2>&1; echo $?)"
+
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
