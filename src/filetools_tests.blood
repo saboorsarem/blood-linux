@@ -1,0 +1,95 @@
+namespace blinux
+
+test "numeric_prefix reads the leading integer of a line" {
+    assert numeric_prefix("42 apples") == 42
+    assert numeric_prefix("-7") == -7
+    assert numeric_prefix("+15") == 15
+    assert numeric_prefix("no digits") == 0
+    assert numeric_prefix("") == 0
+    assert numeric_prefix("  3.5") == 3
+}
+
+test "glob_match handles stars, single bytes and literals" {
+    assert glob_match("*.txt", "leaf.txt")
+    assert glob_match("*.txt", ".txt")
+    assert !glob_match("*.txt", "leaf.txt.bak")
+    assert glob_match("a?c", "abc")
+    assert !glob_match("a?c", "ac")
+    assert glob_match("*", "anything")
+    assert glob_match("a*b*c", "axxbyyc")
+    assert !glob_match("abc", "abd")
+    assert glob_match("leaf.txt", "leaf.txt")
+}
+
+test "sort_lines orders by bytes and by number" {
+    let words: Vec<str> = Vec.new<str>()
+    words.push("pear")
+    words.push("apple")
+    words.push("banana")
+    let sorted = sort_lines(words, false)
+    assert sorted[0] == "apple"
+    assert sorted[1] == "banana"
+    assert sorted[2] == "pear"
+    let digits: Vec<str> = Vec.new<str>()
+    digits.push("10")
+    digits.push("9")
+    digits.push("100")
+    let numeric = sort_lines(digits, true)
+    assert numeric[0] == "9"
+    assert numeric[1] == "10"
+    assert numeric[2] == "100"
+    assert line_before("B", "a", false)
+    assert line_before("2", "10", true)
+}
+
+test "parse_find_args reads the tests and the operands" {
+    let a = parse_find_args(["tree", "-name", "*.txt", "-type", "f", "-maxdepth", "2"])
+    assert a.paths.len() == 1
+    assert a.paths[0] == "tree"
+    assert a.name == "*.txt"
+    assert a.kind == "f"
+    assert a.maxdepth == 2
+    let empty = parse_find_args([])
+    assert empty.paths.len() == 0
+    assert empty.maxdepth == -1
+}
+
+test "bsort sorts, reverses and deduplicates its input" {
+    provide { std.sys.Fs.Empty, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("pear\napple\nbanana\napple\n")
+        assert cmd_sort([]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "apple\napple\nbanana\npear\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("pear\napple\nbanana\napple\n")
+        assert cmd_sort(["-u"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "apple\nbanana\npear\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("pear\napple\n")
+        assert cmd_sort(["-r"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "pear\napple\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("10\n9\n100\n")
+        assert cmd_sort(["-n"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "9\n10\n100\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_sort(["-Z"]) == 2u8
+    }
+}
+
+test "bfind walks a tree and applies the name and kind tests" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/tree/leaf.txt", "leaf")?
+        std.sys.write_text("/tree/sub/deep.txt", "deep")?
+        assert cmd_find(["/tree"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "/tree\n/tree/leaf.txt\n/tree/sub\n/tree/sub/deep.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_find(["/tree", "-name", "*.txt", "-type", "f"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "/tree/leaf.txt\n/tree/sub/deep.txt\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_find(["/tree", "-type", "d", "-maxdepth", "1"]) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()? == "/tree\n/tree/sub\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert cmd_find(["/tree", "-type", "q"]) == 2u8
+        assert cmd_find(["/missing"]) == 1u8
+    }
+}

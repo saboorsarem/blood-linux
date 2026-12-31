@@ -12,7 +12,7 @@ export LC_ALL=C
 BIN=${1:-./blood-linux}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 if [ ! -x "$BIN" ]; then printf 'conformance: %s is not executable\n' "$BIN" >&2; exit 2; fi
-for ref in ls cat wc head tail echo mkdir rmdir rm cp mv touch basename dirname seq nl tr uniq cut tee realpath; do
+for ref in ls cat wc head tail echo mkdir rmdir rm cp mv touch basename dirname seq nl tr uniq cut tee realpath sort find; do
     if ! command -v "$ref" >/dev/null 2>&1; then
         printf 'conformance: coreutils %s is missing\n' "$ref" >&2
         exit 2
@@ -318,6 +318,28 @@ mkdir -p rp/sub
 printf 'x\n' > rp/sub/file.txt
 same "brealpath of a file" "$(ours brealpath rp/sub/file.txt)" "$(ref realpath rp/sub/file.txt)"
 same "brealpath removes dot segments" "$(ours brealpath ./rp/./sub/../sub/file.txt)" "$(ref realpath ./rp/./sub/../sub/file.txt)"
+
+# --- bsort vs sort -----------------------------------------------------------
+printf 'pear\napple\nbanana\napple\n' > fruit.txt
+printf '10\n9\n100\n2\n' > nums.txt
+same "bsort default" "$(ours bsort fruit.txt)" "$(ref sort fruit.txt)"
+same "bsort -r reverse" "$(ours bsort -r fruit.txt)" "$(ref sort -r fruit.txt)"
+same "bsort -u unique" "$(ours bsort -u fruit.txt)" "$(ref sort -u fruit.txt)"
+same "bsort -n numeric" "$(ours bsort -n nums.txt)" "$(ref sort -n nums.txt)"
+same "bsort -nr numeric reverse" "$(ours bsort -nr nums.txt)" "$(ref sort -nr nums.txt)"
+same "bsort two files" "$(ours bsort fruit.txt nums.txt)" "$(ref sort fruit.txt nums.txt)"
+same "bsort standard input" "$(ours bsort < fruit.txt)" "$(ref sort < fruit.txt)"
+same "bsort byte order is not locale order" "$(printf 'B\na\n' | "$BIN" bsort)" "$(printf 'B\na\n' | ref env LC_ALL=C sort)"
+
+# --- bfind vs find -------------------------------------------------------------
+same "bfind names every path" "$(ours bfind tree | sort)" "$(ref find tree | sort)"
+same "bfind -name matches the pattern" "$(ours bfind tree -name '*.txt' | sort)" "$(ref find tree -name '*.txt' | sort)"
+same "bfind -type f" "$(ours bfind tree -type f | sort)" "$(ref find tree -type f | sort)"
+same "bfind -type d" "$(ours bfind tree -type d | sort)" "$(ref find tree -type d | sort)"
+same "bfind -maxdepth 1" "$(ours bfind tree -maxdepth 1 | sort)" "$(ref find tree -maxdepth 1 | sort)"
+same "bfind default path is the current directory" "$(cd tree && ours bfind | sort)" "$(cd tree && ref find . | sort)"
+same "bfind -type l finds the link" "$(ours bfind listing -type l | sort)" "$(ref find listing -type l | sort)"
+same "bfind does not follow a link" "$(ours bfind listing -maxdepth 2 | sort)" "$(ref find listing -maxdepth 2 | sort)"
 
 printf 'conformance: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -32,7 +32,7 @@ test "bnl numbers non-empty lines by default and all lines with -b a" {
     provide { std.sys.Stdio.Capture, std.sys.Fs.Empty } {
         std.sys.Stdio.Capture.feed_text("alpha\n\nbeta\n")
         assert cmd_nl([]) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()? == "     1\talpha\n       \t\n     2\tbeta\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == "     1\talpha\n       \n     2\tbeta\n"
         std.sys.Stdio.Capture.clear_stdout()
         std.sys.Stdio.Capture.feed_text("alpha\n\nbeta\n")
         assert cmd_nl(["-b", "a", "-w", "2"]) == 0u8

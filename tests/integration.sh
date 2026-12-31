@@ -732,5 +732,38 @@ for t in bseq bnl btee btr buniq bcut brealpath; do
 done
 contains "the help index lists bseq" "bseq" "$("$BIN" --help)"
 
+# --- bsort and bfind -----------------------------------------------------------
+printf 'pear\napple\nbanana\napple\n' > "$work/fruit.txt"
+printf '10\n9\n100\n' > "$work/nums.txt"
+check "bsort sorts lines" "$(printf 'apple\napple\nbanana\npear')" "$("$BIN" bsort "$work/fruit.txt")"
+check "bsort -r reverses" "$(printf 'pear\nbanana\napple\napple')" "$("$BIN" bsort -r "$work/fruit.txt")"
+check "bsort -u drops repeats" "$(printf 'apple\nbanana\npear')" "$("$BIN" bsort -u "$work/fruit.txt")"
+check "bsort -n compares numbers" "$(printf '9\n10\n100')" "$("$BIN" bsort -n "$work/nums.txt")"
+check "bsort reads standard input" "$(printf 'a\nb')" "$(printf 'b\na\n' | "$BIN" bsort)"
+check "bsort -nu combines" "$(printf '9\n10\n100')" "$("$BIN" bsort -nu "$work/nums.txt")"
+"$BIN" bsort -Z "$work/fruit.txt" >/dev/null 2>"$work/err.txt" || true
+contains "bsort rejects an unknown option" "bsort: invalid option" "$(cat "$work/err.txt")"
+check "bsort unknown option exits 2" "2" "$("$BIN" bsort -Z "$work/fruit.txt" >/dev/null 2>&1; echo $?)"
+mkdir -p "$work/froot/sub"
+printf 'leaf\n' > "$work/froot/leaf.txt"
+printf 'deep\n' > "$work/froot/sub/deep.txt"
+ln -s sub "$work/froot/link"
+check "bfind walks the tree sorted" "$(printf '%s\n' "$work/froot" "$work/froot/leaf.txt" "$work/froot/link" "$work/froot/sub" "$work/froot/sub/deep.txt")" "$("$BIN" bfind "$work/froot")"
+check "bfind -name filters by glob" "$(printf '%s\n' "$work/froot/leaf.txt" "$work/froot/sub/deep.txt")" "$("$BIN" bfind "$work/froot" -name '*.txt')"
+check "bfind -type f" "$(printf '%s\n' "$work/froot/leaf.txt" "$work/froot/sub/deep.txt")" "$("$BIN" bfind "$work/froot" -type f)"
+check "bfind -type d stops at the given depth" "$(printf '%s\n' "$work/froot" "$work/froot/sub")" "$("$BIN" bfind "$work/froot" -type d -maxdepth 1)"
+check "bfind -type l shows the link only" "$work/froot/link" "$("$BIN" bfind "$work/froot" -type l)"
+check "bfind does not descend through a link" "0" "$("$BIN" bfind "$work/froot/link" -name 'deep.txt' | wc -l | tr -d ' ')"
+check "bfind default operand is the current directory" "$(printf '%s\n' . ./leaf.txt ./link ./sub ./sub/deep.txt)" "$(cd "$work/froot" && "$BIN" bfind)"
+"$BIN" bfind "$work/absent" >/dev/null 2>"$work/err.txt" || true
+contains "bfind missing path message" "bfind: cannot access" "$(cat "$work/err.txt")"
+check "bfind missing path exits 1" "1" "$("$BIN" bfind "$work/absent" >/dev/null 2>&1; echo $?)"
+check "bfind unknown type exits 2" "2" "$("$BIN" bfind "$work/froot" -type q >/dev/null 2>&1; echo $?)"
+for t in bsort bfind; do
+  contains "$t --help prints a usage line" "usage: blood-linux $t" "$("$BIN" "$t" --help)"
+done
+contains "the help index lists bsort" "bsort" "$("$BIN" --help)"
+contains "the help index lists bfind" "bfind" "$("$BIN" --help)"
+
 printf 'integration: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

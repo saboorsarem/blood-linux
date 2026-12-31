@@ -29,11 +29,12 @@ pub fn tool_from_program(program: str) -> str {
 pub const VERSION: str = "0.1.0"
 
 /// The tools this build carries, in help order.
-pub const TOOLS: [str; 27] = [
+pub const TOOLS: [str; 29] = [
     "bls", "bcat", "becho", "bstat", "bwc", "bhead", "btail", "benv", "buname",
     "bmkdir", "brmdir", "btouch", "brm", "bcp", "bmv", "bdirname", "bbasename",
     "bsleep", "btrue", "bfalse",
     "bseq", "bnl", "btee", "btr", "buniq", "bcut", "brealpath",
+    "bsort", "bfind",
 ]
 
 /// Runs the command line the process was started with: when `program` names a tool, every word of
@@ -90,6 +91,8 @@ pub fn dispatch(tool: str, rest: Vec<str>) -> u8
     if tool == "buniq" { return cmd_uniq(rest) }
     if tool == "bcut" { return cmd_cut(rest) }
     if tool == "brealpath" { return cmd_realpath(rest) }
+    if tool == "bsort" { return cmd_sort(rest) }
+    if tool == "bfind" { return cmd_find(rest) }
     if tool == "--version" || tool == "-v" || tool == "version" {
         out("blood-linux ${VERSION}\n")
         return 0u8
@@ -138,6 +141,10 @@ pub fn tool_usage(tool: str) -> str {
     if tool == "btr" { return "usage: blood-linux btr [-d] set1 [set2]\n" }
     if tool == "buniq" { return "usage: blood-linux buniq [-c] [-d] [-u] [file]\n" }
     if tool == "bcut" { return "usage: blood-linux bcut -c LIST | -f LIST [-d CHAR] [file...]\n" }
+    if tool == "bsort" { return "usage: blood-linux bsort [-r] [-n] [-u] [file...]
+" }
+    if tool == "bfind" { return "usage: blood-linux bfind [path...] [-name GLOB] [-type f|d|l] [-maxdepth N]
+" }
     if tool == "brealpath" { return "usage: blood-linux brealpath [path...]\n" }
     "usage: blood-linux <tool> [args...]\n"
 }
@@ -250,6 +257,24 @@ pub fn print_tool_help(tool: str) needs { std.sys.Stdio } {
     if tool == "brealpath" {
         out("  prints each path resolved to an absolute path with . and .. removed\n")
     }
+    if tool == "bsort" {
+        out("  sorts lines byte by byte, the same on every machine; no locale collation
+")
+        out("  -n  compare the leading integer   -u  one line per run of equal lines
+")
+        out("  -r  reverse the order; files are read in order, or standard input
+")
+    }
+    if tool == "bfind" {
+        out("  prints every matching path under the given operands (default .)
+")
+        out("  -name GLOB   keep names matching *, ? and literal bytes
+")
+        out("  -type f|d|l  keep regular files, directories or symlinks
+")
+        out("  -maxdepth N  do not descend past N levels; symlinks are never followed
+")
+    }
 }
 
 /// The overall usage text listed by `--help` and with no arguments.
@@ -286,6 +311,10 @@ pub fn print_help() needs { std.sys.Stdio } {
     out("  buniq [-cdu] [file]               collapse repeated lines\n")
     out("  bcut -c|-f LIST [-d CHAR] [file]  select byte columns or fields\n")
     out("  brealpath [path...]               absolute, normalised path\n")
+    out("  bsort [-rnu] [file...]            sort lines in byte or numeric order
+")
+    out("  bfind [path...] [-name GLOB] [-type f|d|l] [-maxdepth N]  walk a tree
+")
     out("\n")
     out("  --version                        print the version\n")
     out("  <tool> --help                    usage for one tool\n")
