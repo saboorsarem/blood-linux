@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>Pure-Blood Linux userspace tools.</strong><br>
-  Twenty small, self-contained command-line utilities in one native binary — written in
+  Twenty-nine small, self-contained command-line utilities in one native binary — written in
   <a href="https://github.com/anomalyco/blood">Blood</a> 0.0.28 with no C, Rust, Electron,
   TypeScript, Node, AI, or foreign-function code.
 </p>
@@ -36,17 +36,17 @@
 
 ## Overview
 
-`blood-linux` packages twenty coreutils-style tools as subcommands of a single native binary.
+`blood-linux` packages twenty-nine coreutils-style tools as subcommands of a single native binary.
 Every operation goes through the Blood standard library (`std.sys`, `std.os`, `std.time`) — the
 package declares no `.Ffi` capability and no `extern service`, so foreign code is rejected by the
 compiler rather than merely avoided by convention.
 
 **Key properties**
 
-- **Pure Blood, zero FFI** — one package, one entry point (`blinux.main`), twenty subcommands.
+- **Pure Blood, zero FFI** — one package, one entry point (`blinux.main`), twenty-nine subcommands.
 - **Predictable CLI** — `blood-linux <tool> [args...]`, per-tool `--help`, consistent error format
   (`tool: reason 'path'`) and documented exit codes.
-- **Coreutils-compatible where practical** — `tests/conformance.sh` runs 144 side-by-side
+- **Coreutils-compatible where practical** — `tests/conformance.sh` runs 191 side-by-side
   comparisons against GNU coreutils on shared fixtures; intentional differences are documented in
   [docs/DESIGN.md](docs/DESIGN.md#conformance-with-coreutils).
 - **Symlink-safe by design** — `bls`, `bstat`, and recursive traversal operate on directory entries
@@ -103,7 +103,8 @@ A symlink named after a tool dispatches directly to that tool (`argv[0]` dispatc
 mkdir -p ~/.local/bin
 ln -s "$PWD/dist/blood-linux" ~/.local/bin/blood-linux
 for tool in bls bcat becho bstat bwc bhead btail benv buname \
-            bmkdir brmdir btouch brm bcp bmv bdirname bbasename bsleep btrue bfalse; do
+            bmkdir brmdir btouch brm bcp bmv bdirname bbasename bsleep btrue bfalse \
+            bseq bnl btee btr buniq bcut brealpath bsort bfind; do
   ln -s blood-linux ~/.local/bin/"$tool"
 done
 bls -l /etc
@@ -147,6 +148,20 @@ Every tool is a subcommand of the same binary. Run `blood-linux <tool> --help` f
 | `blood-linux bsleep <duration>` | Sleep for seconds (`2`, `0.25`) or a value with a unit (`500ms`, `1.5s`, `2m`, `1h`, `1d`). |
 | `blood-linux btrue` / `blood-linux bfalse` | Exit 0 / exit 1. |
 | `blood-linux --version` / `--help` | Version and usage. |
+
+### Text streams
+
+| Command | Description |
+| --- | --- |
+| `blood-linux bseq [-s SEP] [first [step]] last` | Print the integers from `first` to `last`, stepping by `step`, one per line or joined by `SEP`. |
+| `blood-linux bnl [-b a\|t\|n] [-w WIDTH] [-s SEP] [file]` | Number lines: non-empty lines by default (`t`), every line (`a`), none (`n`); `-w` sets the column width, `-s` the separator. |
+| `blood-linux btee [-a] [file...]` | Copy standard input to standard output and to each file, appending with `-a`. |
+| `blood-linux btr [-d] set1 [set2]` | Translate the bytes of `set1` into `set2` (`a-z` ranges and `\n \t \r \\` escapes), or delete them with `-d`. |
+| `blood-linux buniq [-c] [-d] [-u] [file]` | Collapse adjacent repeated lines; `-c` counts them, `-d` keeps only repeats, `-u` only singles. |
+| `blood-linux bcut -c LIST \| -f LIST [-d CHAR] [file...]` | Keep byte columns (`-c 1-5,8`, `3-`) or delimiter-separated fields (`-f 2,4 -d :`). |
+| `blood-linux bsort [-r] [-n] [-u] [file...]` | Sort lines byte by byte, the same on every machine; `-n` compares the leading integer, `-r` reverses, `-u` deduplicates. |
+| `blood-linux brealpath [path...]` | Print each path absolute with `.` and `..` folded out. |
+| `blood-linux bfind [path...] [-name GLOB] [-type f\|d\|l] [-maxdepth N]` | Print every matching path; symlinks are never followed. |
 
 ## Usage examples
 
@@ -208,6 +223,39 @@ blood-linux bmv notes.bak archive/     # rename, or move into a directory
 blood-linux bmv -n new.txt old.txt     # never replace old.txt; -i asks first
 blood-linux brm old.log                # -f skips missing, -i asks, -r removes trees
 blood-linux brm -v old.log             # prints removed 'old.log' (bcp -v / bmv -v too)
+```
+
+### Text processing
+
+```sh
+blood-linux bseq 5                      # 1 2 3 4 5, one per line
+blood-linux bseq -s , 2 2 8             # 2,4,6,8
+blood-linux bseq 3 1                    # 3 2 1
+
+blood-linux bnl notes.txt               # number the non-empty lines
+blood-linux bnl -b a -w 3 notes.txt     # number every line in a narrow column
+cat notes.txt | blood-linux bnl         # no file reads standard input
+
+printf 'hello\n' | blood-linux btr a-z A-Z   # HELLO
+printf 'a b\n' | blood-linux btr -d ' '      # ab
+
+blood-linux buniq sorted.txt            # collapse adjacent repeats
+blood-linux buniq -c sorted.txt         # 3 repeated
+blood-linux buniq -d sorted.txt         # only the repeated lines
+
+blood-linux bcut -c 1-8 notes.txt       # first eight columns
+blood-linux bcut -f 1,3 -d : /etc/passwd
+
+blood-linux bsort words.txt             # byte order, not locale order
+blood-linux bsort -n sizes.txt          # numeric on the leading integer
+blood-linux bsort -u words.txt          # deduplicate
+
+printf 'done\n' | blood-linux btee log.txt     # tee for everything you print
+
+blood-linux brealpath ./src/../src      # /home/you/proj/src
+blood-linux bfind . -name '*.blood'     # every Blood source under .
+blood-linux bfind src -type d           # only directories
+blood-linux bfind src -type f -maxdepth 1
 ```
 
 ### Environment, kernel, and timing
@@ -321,8 +369,10 @@ Every failure is one line on standard error in the form `tool: reason 'path'`.
 - **Coreutils conformance tests** (`tests/conformance.sh`) run each tool beside its GNU counterpart
   (`bls`/`ls`, `bcat`/`cat`, `bwc`/`wc`, `bhead`/`head`, `btail`/`tail`, `becho`/`echo`,
   `bmkdir`/`mkdir`, `brmdir`/`rmdir`, `btouch`/`touch`, `brm`/`rm`, `bcp`/`cp`, `bmv`/`mv`,
-  `bdirname`/`dirname`, `bbasename`/`basename`) on identical fixtures and require matching output —
-  **144 comparisons** covering odd file names (spaces, quotes, leading dashes, hidden names),
+  `bdirname`/`dirname`, `bbasename`/`basename`, `bseq`/`seq`, `bnl`/`nl`, `btee`/`tee`, `btr`/`tr`,
+  `buniq`/`uniq`, `bcut`/`cut`, `bsort`/`sort`, `bfind`/`find`, `brealpath`/`realpath`) on identical
+  fixtures and require matching output — **191 comparisons** covering odd file names (spaces, quotes,
+  leading dashes, hidden names),
   symlinks, empty directories, and permission-denied paths. Intentional deviations are listed in
   [docs/DESIGN.md](docs/DESIGN.md#conformance-with-coreutils).
 
@@ -336,6 +386,8 @@ Linux x86-64 build, the integration tests, and the coreutils conformance tests o
 
 ## Design and documentation
 
+- [docs/LIBRARIES.md](docs/LIBRARIES.md) — the importable helper modules (`paths`, `args`, `fmt`,
+  `io`, `filetools`, `texttools`) and how another Blood project uses them.
 - [docs/DESIGN.md](docs/DESIGN.md) — dispatch model, error model and exit codes, symlink and colour
   policy, coreutils conformance, and pure Blood versus FFI boundaries.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module layout and capability model.
@@ -354,7 +406,7 @@ Linux x86-64 build, the integration tests, and the coreutils conformance tests o
   project does not take.
 - `bstat` prints only the fields `std.sys.Stat` carries — no owner, group, or access time.
 - One binary with subcommands only: Blood packages have one entry point. A link named after a tool
-  runs that tool (`argv[0]` dispatch), but the build does not emit twenty files.
+  runs that tool (`argv[0]` dispatch), but the build does not emit twenty-nine files.
 - `bsleep` takes a decimal number with an optional `ms`, `s`, `m`, `h`, or `d` unit and up to nine
   fraction digits; an interrupted sleep is not reported.
 - `bls` has no block column (`-s`), and `-F` marks FIFOs and sockets with nothing because
@@ -364,11 +416,17 @@ Linux x86-64 build, the integration tests, and the coreutils conformance tests o
   `-s`; `btail` must read to the end of its input, though it retains only the tail.
 - `brm -i` reads its answer a byte at a time from standard input; input that ends before an answer
   is treated as "no".
-- `bcp` refuses symbolic links rather than following or recreating them, does not preserve
-  modification times, and `bmv` is a single `rename(2)`: moving across filesystems fails instead of
-  falling back to copy-and-delete. `-i`/`-n` check the destination named on the command line and,
-  inside a `bcp -r` tree, each file (`-n` skips quietly there, `-i` asks per file). `brm -v` names
-  the tree it removed rather than each file in it, and the `-v` wording is project-specific.
+- `bcp` refuses symbolic links rather than following or recreating them, preserves a file's
+  modification time, and falls back to copy-then-delete when `rename(2)` cannot cross a filesystem
+  boundary. `-i`/`-n` check the destination named on the command line and, inside a `bcp -r` tree,
+  each file (`-n` skips quietly there, `-i` asks per file). `brm -v` names the tree it removed rather
+  than each file in it, and the `-v` wording is project-specific.
+- `bls -s` and `btail -f`/`--follow` are refused with an explanation and exit 2 rather than ignored:
+  the block count is not on `std.sys.Stat` and following a file needs a polling clock the tool does
+  not own.
+- `bsort` sorts bytes, never a locale collation, and compares the leading integer under `-n`;
+  `bfind` walks real directories only (symlinks are listed, never followed) and has `-name`,
+  `-type` and `-maxdepth` rather than the whole GNU `find` expression language.
 - Colour precedence for `--color=auto`: `NO_COLOR` set and non-empty disables colour and wins over
   `FORCE_COLOR` and `CLICOLOR_FORCE`; either of those set to anything but `0` enables colour; then
   stdout must be a terminal. `--color=never` and `--color=always` override both variables.
@@ -378,10 +436,11 @@ The full list, with design notes, is in [GAP_ANALYSIS.md](GAP_ANALYSIS.md) and
 
 ## Roadmap
 
-[docs/ROADMAP.md](docs/ROADMAP.md) contains the full phases. In short: harden the current twenty
-tools; add more coreutils-style tools (`brealpath`, `btee`, `bcut`, `bsort`, `buniq`, `btr`,
-`bseq`, `bnl`, `bfind`); lift pure helpers into importable Blood libraries; and pursue
-kernel-adjacent work only when Blood gains the required capabilities.
+[docs/ROADMAP.md](docs/ROADMAP.md) contains the full phases. In short: the twenty-nine tools are
+shipped (the text family `bseq`, `bnl`, `btee`, `btr`, `buniq`, `bcut`, `bsort`, `bfind` and
+`brealpath` landed on top of the original twenty); the pure helpers are importable libraries
+documented in [docs/LIBRARIES.md](docs/LIBRARIES.md); and kernel-adjacent work waits until Blood
+gains the required capabilities.
 
 ## License
 

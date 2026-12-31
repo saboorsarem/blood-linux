@@ -7,7 +7,7 @@
 | Module | Role |
 | --- | --- |
 | `src/main.blood` | `main`, `program_name` (`argv[0]`), `tool_from_program`, `run_program`, `run`, `dispatch`, the tool list, the usage text, per-tool `--help` and the exit codes |
-| `src/args.blood` | argument parsing for every tool (`bls` with the colour policy, `becho`, `bwc`, `bhead`/`btail` with signed counts, `bmkdir`, `brm`, `bcp`/`bmv` with `-i`/`-n`), the `operands` helper that honours `--`, path joining and parent paths, word joining, duration parsing, name order and hidden-name tests |
+| `src/args.blood` | argument parsing for every tool (`bls` with the colour policy, `becho`, `bwc`, `bhead`/`btail` with signed counts, `bmkdir`, `brm`, `bcp`/`bmv` with `-i`/`-n`, `bfind`), the `operands` helper that honours `--`, path joining and parent paths, word joining, duration parsing, name order and hidden-name tests |
 | `src/fmt.blood` | human-readable sizes, POSIX mode strings, padding and the kind letter used by `bls -l` |
 | `src/io.blood` | the output helpers (`out`, `err`, `write_bytes`) every tool writes through, and the standard-input readers (`read_stdin_all`, `read_line_stdin`) |
 | `src/ls.blood` | `bls`: directory listing, sorting, recursion, colour, `-d`/`-F`, and the `-l` line format |
@@ -17,8 +17,10 @@
 | `src/wc.blood` | `bwc`: chunked line, word and byte counting |
 | `src/head.blood` | `bhead` / `btail`: streaming line and byte slicing with a delimiter parameter (`head_span`, `head_stop`, `trim_tail`, `drop_cut`, `keep_from`, `tail_start`, `count_delims`), signed counts, multiple files, `-q`/`-v` headers and `-z` NUL records |
 | `src/fsops.blood` | `bmkdir`, `brmdir`, `btouch`, `brm`: create, remove and touch paths |
-| `src/moveops.blood` | `bcp`, `bmv`: rename, file copy through `copy_file_with`, a recursive tree copy guarded against copying a directory into itself |
+| `src/moveops.blood` | `bcp`, `bmv`: rename with a copy-and-remove fallback across filesystems, file copy through `copy_file_with` with the source mtime stamped back, a recursive tree copy guarded against copying a directory into itself |
 | `src/paths.blood` | `bdirname`, `bbasename` and the pure `dirname_of`/`basename_of` helpers |
+| `src/texttools.blood` | `bseq`, `bnl`, `btee`, `btr`, `buniq`, `bcut`, `brealpath`, and the pure `text_lines` and `lexical_absolute` helpers |
+| `src/filetools.blood` | `bsort`, `bfind`, and the pure `numeric_prefix`, `line_before`, `sort_lines`, `glob_match`, `parse_find_args` and `find_matches` helpers |
 | `src/env.blood` | `benv`: `std.os.environ_bytes()` split into `NAME=VALUE` lines, sorted and optionally filtered |
 | `src/uname.blood` | `buname`: host name from `std.sys.Env.hostname()`, the other kernel fields from `/proc/sys/kernel/*`, machine from `std.os.host_cpu()` |
 | `src/sleep.blood` | `bsleep`, `btrue`, `bfalse` |
@@ -26,9 +28,10 @@
 | `tests/integration.sh` | shell assertions against the built binary (arguments, exit codes, colours, symlinks, streams) |
 | `tests/conformance.sh` | differential checks against GNU coreutils on the same fixtures |
 
-The documents around this one: [DESIGN.md](DESIGN.md) (the model), [SYSCALLS.md](SYSCALLS.md)
-(coverage), [BUGS.md](BUGS.md) (known limits), [ROADMAP.md](ROADMAP.md) (the plan) and
-[GAP_ANALYSIS.md](../GAP_ANALYSIS.md) (what Blood 0.0.28 blocks and why).
+The documents around this one: [DESIGN.md](DESIGN.md) (the model), [LIBRARIES.md](LIBRARIES.md)
+(the importable helper surface), [SYSCALLS.md](SYSCALLS.md) (coverage), [BUGS.md](BUGS.md) (known
+limits), [ROADMAP.md](ROADMAP.md) (the plan) and [GAP_ANALYSIS.md](../GAP_ANALYSIS.md) (what Blood
+0.0.28 blocks and why).
 
 ## Capabilities
 

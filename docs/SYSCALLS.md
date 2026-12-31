@@ -84,6 +84,19 @@ Legend:
 | setting process limits, priority | `setpriority(2)`, `setrlimit(2)` | — | out of scope |
 | spawn a child (`nice`, `xargs`) | `fork(2)`/`clone(2)`, `execve(2)` | `std.sys.Process` (spawn) | std, out of scope for v0.1.0 |
 
+## Text tools and the walks they use
+
+The nine tools added in the phase-1 pass stand on the same `std.sys.Fs` and `std.sys.Stdio`
+surface as the rest; none of them needs a call the twenty do not already make.
+
+| Tool | Calls |
+| --- | --- |
+| `bseq`, `bnl`, `buniq`, `bcut`, `btr`, `bsort` | `Fs.read_text` for a file operand, `Stdio.read_in` for standard input, `Stdio.write_out` for the result — the sorting, cutting, numbering and translating are pure `str` and `[u8]` work |
+| `btee` | `Stdio.read_in` once for the whole input, then `Stdio.write_out` and `std.sys.write_text` per file; `-a` reads the existing file with `Fs.read_text` and writes the concatenation back, so a large stream is held in memory |
+| `brealpath` | `Fs.resolve` (`realpath`); when the kernel cannot fold a path whose middle components are missing, the tool folds `.` and `..` itself and reads `PWD` from `Env` for a relative operand |
+| `bfind` | `Fs.list` per directory and `Fs.lstat` per entry through `std.sys.Stat`; symlinks are listed and never descended into, so no cycle needs `Stat.file_id` here |
+| `bcp` / `bmv` | `Fs.copy_file_with`, `Fs.make_dir_all`, `Fs.set_times(path, .At(t), .At(t))` for the mtime, `Fs.rename`, `Fs.remove` and `Fs.remove_tree` for the cross-filesystem fallback |
+
 ## What would unblock each BLOCKED row
 
 | Item | Unblocking condition |

@@ -8,6 +8,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **`bseq [-s SEP] [first [step]] last`** — integer sequences in either direction with an optional
+  separator; a zero step and a non-numeric operand are reported with exit 1.
+- **`bnl [-b a|t|n] [-w WIDTH] [-s SEP] [file]`** — line numbering with `nl`'s column, separator and
+  padded blank lines, or every line (`-b a`) or none (`-b n`).
+- **`btee [-a] [file...]`** — input to standard output and to each file, appending with `-a`.
+- **`btr [-d] set1 [set2]`** — byte translation with `a-z` ranges and `\n`, `\t`, `\r`, `\\`
+  escapes; `-d` deletes the set instead.
+- **`buniq [-c] [-d] [-u] [file]`** — adjacent-line collapsing with counts, repeats only or singles
+  only.
+- **`bcut -c LIST | -f LIST [-d CHAR] [file...]`** — byte columns and delimiter-separated fields,
+  with ranges, comma lists and open ranges (`3-`).
+- **`brealpath [path...]`** — absolute paths with `.` and `..` folded out, resolving through the
+  kernel when it can and lexically when a middle component is missing.
+- **`bsort [-r] [-n] [-u] [file...]`** — byte-order sorting (never locale), numeric on the leading
+  integer with `-n`, reverse and deduplicate.
+- **`bfind [path...] [-name GLOB] [-type f|d|l] [-maxdepth N]`** — a tree walk that lists symlinks
+  but never follows them, with `*`/`?` name patterns.
+- **`bcp` preserves modification times** on every copied file and directory, and reports
+  `bcp: cannot preserve the time of 'x'` when a stamp cannot be written.
+- **`bmv` finishes a move across filesystems** by copying and removing the source when `rename(2)`
+  cannot cross the boundary.
+- **`bls -s` and `btail -f`/`--follow`** are refused with the capability they need (block count,
+  polling clock) and exit 2 instead of being silently ignored.
+- **docs/LIBRARIES.md** — the importable helper modules (`paths`, `args`, `fmt`, `io`, `texttools`,
+  `filetools`) with their public functions and capability requirements.
+
 - Logo suite in `assets/`: `logo.svg` lockup, `logo-mark.svg` icon, PNG exports, and a 1280×640
   `social-preview.svg` / `.png` banner (dark plate, blood-red droplet with terminal prompt).
 - Centered logo header and restructured README with overview, quick start (release download and

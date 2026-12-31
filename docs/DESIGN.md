@@ -1,7 +1,7 @@
 # Design
 
 `blood-linux` is a small userspace toolbox written in pure Blood 0.0.28: one package, one binary,
-twenty subcommands, no foreign code. This document explains the model the code follows. The module
+twenty-nine subcommands, no foreign code. This document explains the model the code follows. The module
 map lives in [ARCHITECTURE.md](ARCHITECTURE.md), the Linux calls each tool needs in
 [SYSCALLS.md](SYSCALLS.md), the known limits in [BUGS.md](BUGS.md) and the plan in
 [ROADMAP.md](ROADMAP.md).
@@ -187,21 +187,27 @@ after the shell integration tests. Output that differs on purpose, and why:
 | `bcp` of a symlink | refused | copies the target's bytes | the no-follow policy |
 | `bbasename a/b c/d` | two lines, one per path | `b`, the second operand read as a suffix | every `b*` path tool takes a list of paths and prints one line each |
 | `bmv -n` on an existing destination | exit 1 with `bmv: not replacing '…'` | older coreutils exited 0 silently, newer ones exit 1 with a message | the move did not happen, so the exit code says so; the conformance run compares the outcome, not the status, because coreutils versions differ |
+| `bsort` order | byte order, always | locale collation | the same output on every machine; `LC_ALL=C sort` is the reference |
+| `bsort -n` | compares the leading integer, ties break by bytes | compares the whole number, ignoring blanks and thousands separators | one comparison rule that needs no locale |
+| `bfind` order | the order `Fs.list` returns, depth first | directory order of `find(1)` | the conformance run sorts both outputs before comparing |
+| `bfind` links | listed, never followed | `find -L`/`-H` can follow | the same no-follow policy as `bls -R` |
+| `bseq`/`bnl`/`btr`/`buniq`/`bcut` | the same bytes as coreutils on the supported flags | — | the conformance run compares all of them directly |
 
 Everything else — `bcat`, the numbers `bwc` counts, `bhead`/`btail` byte-for-byte, the short forms
-`bls`, `bls -a`, `bls -F`, `bls -d`, `becho`, `bdirname`, `bbasename`, and the success/failure status
-of `bmkdir`, `brmdir`, `btouch`, `brm`, `bcp`, `bmv` — matches GNU coreutils with `LC_ALL=C`.
+`bls`, `bls -a`, `bls -F`, `bls -d`, `becho`, `bdirname`, `bbasename`, `bseq`, `bnl`, `btee`, `btr`,
+`buniq`, `bcut`, `bsort`, `bfind`, `brealpath`, and the success/failure status of `bmkdir`,
+`brmdir`, `btouch`, `brm`, `bcp`, `bmv` — matches GNU coreutils with `LC_ALL=C`.
 
 ## Testing strategy
 
-- **Blood unit tests** (`src/*_tests.blood`, 91 tests) run the `cmd_*` functions against
+- **Blood unit tests** (`src/*_tests.blood`, 108 tests) run the `cmd_*` functions against
   `MemFs`, `Stdio.Capture`, `Env.Fixed` and `Clock.Test`, asserting stdout, stderr and the exit
   code. Pure helpers (`dirname_of`, `basename_of`, `wc_feed`, `head_cut`, `tail_start`,
   `compare_at`, `color_enabled`) are tested directly.
-- **Shell integration tests** (`tests/integration.sh`, 277 assertions) run the compiled binary
+- **Shell integration tests** (`tests/integration.sh`, 337 assertions) run the compiled binary
   against a temporary directory to cover what only a real process shows: arguments, exit statuses,
   colours on a pipe, permission errors, symlinks, and the wall time of `bsleep`.
-- **Conformance tests** (`tests/conformance.sh`, 144 comparisons) run the same fixtures through GNU
+- **Conformance tests** (`tests/conformance.sh`, 191 comparisons) run the same fixtures through GNU
   coreutils as described above.
 
 ## Pure Blood and what would need FFI

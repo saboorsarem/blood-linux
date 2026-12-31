@@ -110,20 +110,56 @@ executable files (`*`), but a fifo (`|`) or a socket (`=`) cannot be told from a
 
 ## OPEN — our own limits this pass
 
-- `bmv` is a single `std.sys.Fs.rename`, so a move across two filesystems fails (`EXDEV` surfaces as
-  `bmv: cannot move …`, exit 1) where GNU `mv` falls back to copy-then-unlink. `std.sys.IoError`
-  does not distinguish `EXDEV` yet, so the fallback cannot be told apart from a permission error.
-- `bcp` preserves a regular file's permission bits (`CopyMode.Preserve`), but not modification
-  times, and a directory made by `bcp -r` gets the default mode.
-- `bhead`/`btail` have no `--follow` or `-s`; `brm -v` names the tree it removed rather than each
-  file inside it, and the `-v` wording (`copied 'a' -> 'b'`) is ours rather than GNU's.
+- `bmv` tries `rename(2)` and otherwise copies and removes the source, so a move across filesystems
+  works. `std.sys.IoError` still does not separate `EXDEV` from a permission error, so the fallback
+  is attempted on any rename failure and a real failure reports both the copy error and
+  `bmv: cannot move …`.
+- `bcp` preserves a regular file's permission bits (`CopyMode.Preserve`) and stamps the source
+  modification time on every copied file and directory; the access time follows the same value
+  because `std.sys.Stat` carries `modified` only, and a directory made by `bcp -r` still gets the
+  default mode (`make_dir_all` takes no mode, and a second `create_dir_mode` call fails `EEXIST`).
+- `btail` has no `--follow` or `-s` and refuses those flags with an explanation (the polling clock
+  is not the tool's); `brm -v` names the tree it removed rather than each file inside it, and the
+  `-v` wording (`copied 'a' -> 'b'`) is ours rather than GNU's.
 - `bhead`/`btail` take several operands, signed counts and stream: `head` stops at its limit,
   `tail` keeps only its tail (and `-n +N` stops early). `bcat` and `bwc` stream.
 
 `docs/BUGS.md` holds the same list with IDs, consequences and workarounds, `docs/SYSCALLS.md` the
 calls behind each entry, and `docs/ROADMAP.md` the order they would be closed in.
 
-## Added in this pass
+## Added in the phase-1 pass
+
+Nine more tools, same dispatch model, same `tool: reason 'path'` errors, same 0/1/2 exit codes,
+each with `--help`, Blood tests, integration assertions and a coreutils comparison:
+
+- **`bseq [-s SEP] [first [step]] last`** — integer sequences in either direction, with a
+  separator; a zero step and a non-numeric operand are reported and exit 1.
+- **`bnl [-b a|t|n] [-w WIDTH] [-s SEP] [file]`** — line numbering that matches `nl`: a right-aligned
+  column, a separator, and non-numbered lines padded to the same width.
+- **`btee [-a] [file...]`** — the input written to standard output and to every named file,
+  appending with `-a`.
+- **`btr [-d] set1 [set2]`** — byte translation with `a-z` ranges and `\n`, `\t`, `\r`, `\\`
+  escapes, identity-filling a short `set2` and deleting set1 bytes with `-d`.
+- **`buniq [-c] [-d] [-u] [file]`** — adjacent-line collapsing with a seven-column count.
+- **`bcut -c LIST | -f LIST [-d CHAR] [file...]`** — byte columns and delimiter-separated fields,
+  including open ranges (`3-`) and comma lists (`1-3,5`).
+- **`brealpath [path...]`** — absolute paths with `.` and `..` folded out; the kernel resolution is
+  used when it can answer, and a lexical fold covers a path whose middle components are missing.
+- **`bsort [-r] [-n] [-u] [file...]`** — byte-order sorting (never locale), numeric on the leading
+  integer with `-n`, reverse and deduplicate.
+- **`bfind [path...] [-name GLOB] [-type f|d|l] [-maxdepth N]`** — a directory walk that lists
+  symlinks but never follows them, with `*`/`?` name patterns.
+
+Two blocked flags now explain themselves instead of being ignored: `bls -s` (no block count on
+`std.sys.Stat`) and `btail -f`/`--follow` (no polling clock) print the capability they need and exit
+2. `bcp` preserves modification times, and `bmv` completes a move across filesystems by copying and
+removing the source.
+
+The pure helpers behind the tools are documented as an importable surface in
+[docs/LIBRARIES.md](docs/LIBRARIES.md): `blinux.paths`, `blinux.args`, `blinux.fmt`, `blinux.io`,
+`blinux.texttools` and `blinux.filetools`.
+
+## Added in the pass before it
 
 Seven more tools, same dispatch model, same `tool: reason 'path'` errors and 0/1/2 exit codes:
 

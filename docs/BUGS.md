@@ -8,7 +8,10 @@ offer the call; `OPEN` means it is our own work and a later pass can do it.
 The short version: no known crash, data loss or wrong-output bug. The gaps are missing features and
 the metadata `std.sys.Stat` does not carry. Since the Phase 0 pass, `bhead`/`btail` stream, take
 several files and signed counts, `bmv`/`bcp` take `-i` and `-n`, and every path-taking tool honours
-`--`.
+`--`. Since the Phase 1 pass there are nine more tools (`bseq`, `bnl`, `btee`, `btr`, `buniq`,
+`bcut`, `brealpath`, `bsort`, `bfind`), `bcp` preserves a file's modification time, and `bmv`
+finishes a move across filesystems by copying and then removing the source. Flags that Blood
+cannot serve yet (`bls -s`, `btail -f`) are refused with an explanation instead of being ignored.
 
 ## BLOCKED by Blood 0.0.28
 
@@ -24,7 +27,9 @@ several files and signed counts, `bmv`/`bcp` take `-i` and `-n`, and every path-
 ### B2 — `bls -s` (blocks) does not exist
 
 Same cause as B1: no block count on the stat record, so the column would have to be invented.
-`bls` rejects `-s` as an unknown flag (exit 2) rather than printing a wrong number.
+`bls -s` (and `bls --size`/`--blocks`) is refused with
+`bls: '-s' needs a block count std.sys.Stat does not carry (see docs/BUGS.md B2)` and exit 2 rather
+than printing a wrong number.
 
 ### B3 — `bls -F` marks directories, links and executables, but not fifos or sockets
 
@@ -74,15 +79,15 @@ or `bchown`, and why `bcp` refuses a symbolic link operand instead of recreating
 
 ## OPEN — our own limits
 
-### B8 — `bmv` has no cross-filesystem fallback
+### B8 — `bmv` falls back on any rename failure, not only on `EXDEV`
 
-`bmv` is one `rename(2)` (`std.sys.Fs.rename`). Renaming across two filesystems fails with `EXDEV`,
-which surfaces as `bmv: cannot move 'a' to 'b'` and exit 1. GNU `mv` falls back to copy-then-unlink
-there.
+`bmv` tries `rename(2)` first and, when it fails, copies the file or tree and removes the source, so
+a move across filesystems now works instead of exiting 1. The limit is the error itself:
+`std.sys.IoError` does not tell `EXDEV` from `EACCES`, so the fallback is attempted whenever the
+rename fails and the user sees `bmv: cannot move 'a' to 'b'` (after a `bcp: cannot copy …` line) when
+the copy cannot work either.
 
-*Workaround:* `bcp -r a b && brm -r a`. *Fix:* call `copy_path` then `remove_tree` when the rename
-fails — needs a way to tell `EXDEV` from another failure, which `std.sys.IoError` currently does not
-distinguish.
+*Unblocks when:* `std.sys.IoError` carries an errno the tool can compare against `EXDEV`.
 
 ### B9 — `bmv`/`bcp` `-i`/`-n` and `-v` wording
 
@@ -95,11 +100,16 @@ The verbose output is ours, not GNU's wording (`removed 'x'`, `copied 'a' -> 'b'
 `renamed 'a' -> 'b'`, where GNU `cp -v` prints `'a' -> 'b'` without the verb), and `brm -v` names
 each removed directory rather than walking the tree with one line per file as `rm -rv` does.
 
-### B10 — `bcp` does not preserve times or directory modes
+### B10 — `bcp` preserves times but not directory modes
 
 `copy_file_with` preserves a regular file's permission bits (`CopyMode.Preserve` is the default),
-but modification times are not copied, and a directory created by `bcp -r` gets the default 0755
-rather than the source's bits.
+and every copied file and directory now gets the source's modification time through
+`std.sys.Fs.set_times(path, .At(t), .At(t))` — the stat record carries `modified` only, so the access
+time is stamped from the same value instead of being left alone. A directory created by `bcp -r`
+still gets a default mode rather than the source's bits: `std.sys.Fs.make_dir_all` does not take a
+mode, and a `create_dir_mode` call that would overlap an existing directory fails `EEXIST`, which
+the tool cannot distinguish. A path whose time cannot be written prints
+`bcp: cannot preserve the time of 'x'` and the copy still completes.
 
 ### B11 — `bcp` copies a link as a refusal, not as a link
 
@@ -113,7 +123,9 @@ Lines and bytes, plain and signed counts, several operands, header control and N
 work: `-n N`, `-n -N`, `-n +N`, `-c N`, `-c -N`, `-c +N`, the attached and long forms (`-nN`,
 `-n-N`, `--lines=N`), `==> name <==` headers (`-q`, `-v`), and `-z` for NUL-terminated records.
 What is still missing is `--follow` (`tail -f`) and `-s` (sleep interval): following a file needs
-a polling loop over a clock the tool does not own.
+a polling loop over a clock the tool does not own. `btail -f`, `-F`, `--follow`, `--retry` and
+`-s`/`--sleep-interval` are therefore refused with `btail: '-f' needs a polling clock the tool does
+not own (see docs/BUGS.md B12)` and exit 2, rather than being ignored.
 
 ### B13 — `btail` still reads its whole input
 
@@ -129,10 +141,13 @@ group, and the mtime format is fixed. `-i`, `-h` and `-F` compose on top of it.
 
 ### B15 — flags that the tools do not have
 
-Recorded so nobody assumes them: `bls` has no `-s`, `-o`, `-g`, `--time-style`, `-u`, `-c`; `bcat`
-has no `-n`, `-A`, `-E`, `-T`; `becho` has no `-e` (escapes are never interpreted); `benv` has no
-`-0`; `bstat` has no `--printf`; `brm` has no `-d` or `-v`; `bcp` has no `-p`, `-i`, `-v`; `bwc`
-has no `-m`, `-L`; `bhead`/`btail` have no `-q`, `-v` or `-z`.
+Recorded so nobody assumes them: `bls` has no `-s` (B2), `-o`, `-g`, `--time-style`, `-u`, `-c`;
+`bcat` has no `-n`, `-A`, `-E`, `-T`; `becho` has no `-e` (escapes are never interpreted); `benv`
+has no `-0`; `bstat` has no `--printf`; `brm` has no `-d`; `bwc` has no `-m`, `-L`; `bhead` has no
+`--follow`; `bsort` has no `-k`, `-t`, `-f` or `-h` (so no field-keyed or numeric-with-units sort);
+`bfind` has `-name`, `-type` and `-maxdepth` only — no `-size`, `-mtime`, `-exec` or `-printf`;
+`bcut` has no `--complement` or `--output-delimiter`; `btr` has no `-s`, `-c` or classes such as
+`[:alpha:]`; `buniq` has no `-i`; `bnl` has no `-v` or `-i`; `bseq` has no `-w` or `-f`; `btee` holds the whole input in memory, like `tee` does not.
 
 ### B16 — `bls` sorts by bytes, never by locale
 
