@@ -31,7 +31,7 @@
 The documents around this one: [DESIGN.md](DESIGN.md) (the model), [LIBRARIES.md](LIBRARIES.md)
 (the importable helper surface), [SYSCALLS.md](SYSCALLS.md) (coverage), [BUGS.md](BUGS.md) (known
 limits), [ROADMAP.md](ROADMAP.md) (the plan) and [GAP_ANALYSIS.md](../GAP_ANALYSIS.md) (what Blood
-0.0.29 blocks and why).
+0.0.30 blocks and why).
 
 ## Capabilities
 

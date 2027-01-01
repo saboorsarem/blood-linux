@@ -1,13 +1,13 @@
 # Syscall and API coverage
 
-Which Linux interfaces each tool stands on, what Blood 0.0.29 exposes for them, and what is
+Which Linux interfaces each tool stands on, what Blood 0.0.30 exposes for them, and what is
 missing. The standard library wraps the kernel in `std.sys`; this package calls that wrapper and
 never declares a syscall of its own, because it takes no `.Ffi` capability.
 
 Legend:
 
 - **std** — reachable through a `std.sys` / `std.os` / `std.time` function today.
-- **BLOCKED** — the kernel offers it, Blood 0.0.29 does not expose it safely, so the tool either
+- **BLOCKED** — the kernel offers it, Blood 0.0.30 does not expose it safely, so the tool either
   reports less or refuses (see [BUGS.md](BUGS.md) and [GAP_ANALYSIS.md](../GAP_ANALYSIS.md)).
 - **out of scope** — deliberately not part of a userspace toolbox.
 

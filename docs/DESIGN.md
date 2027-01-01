@@ -1,6 +1,6 @@
 # Design
 
-`blood-linux` is a small userspace toolbox written in pure Blood 0.0.29: one package, one binary,
+`blood-linux` is a small userspace toolbox written in pure Blood 0.0.30: one package, one binary,
 twenty-nine subcommands, no foreign code. This document explains the model the code follows. The module
 map lives in [ARCHITECTURE.md](ARCHITECTURE.md), the Linux calls each tool needs in
 [SYSCALLS.md](SYSCALLS.md), the known limits in [BUGS.md](BUGS.md) and the plan in

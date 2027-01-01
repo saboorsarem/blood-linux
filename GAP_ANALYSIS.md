@@ -1,6 +1,6 @@
 # Gap analysis
 
-What Blood 0.0.29 does not provide for these tools yet, what `blood-linux` does instead, and what a later version could do. Every item marked **BLOCKED** is a real limit of the standard library or the package format, not a missing feature of the tools.
+What Blood 0.0.30 does not provide for these tools yet, what `blood-linux` does instead, and what a later version could do. Every item marked **BLOCKED** is a real limit of the standard library or the package format, not a missing feature of the tools.
 
 ## BLOCKED — standalone binaries per tool
 
@@ -15,7 +15,7 @@ mode that emits one binary per entry.
 
 ## BLOCKED — `buname` has no uname(2) syscall it may call
 
-Blood 0.0.29 declares `uname(2)` as the raw extern service `std.os.UnameSys`. A package may declare an `extern service` only with the `.Ffi` capability, and `blood-linux` takes no FFI capability, so the tool cannot make that call itself.
+Blood 0.0.30 declares `uname(2)` as the raw extern service `std.os.UnameSys`. A package may declare an `extern service` only with the `.Ffi` capability, and `blood-linux` takes no FFI capability, so the tool cannot make that call itself.
 
 What `buname` reads instead:
 
@@ -36,7 +36,7 @@ can call `std.os.UnameSys.uname` directly and drop the `/proc` fallback.
 
 ## BLOCKED — `bstat` prints only the fields `std.sys.Stat` carries
 
-`std.sys.Stat` in Blood 0.0.29 has `kind`, `len`, `mode`, `inode`, `inode_hi`, `dev`, `nlink`, `modified` and `changed`. `bstat` prints all of them except the split inode halves.
+`std.sys.Stat` in Blood 0.0.30 has `kind`, `len`, `mode`, `inode`, `inode_hi`, `dev`, `nlink`, `modified` and `changed`. `bstat` prints all of them except the split inode halves.
 
 Missing from the type, so missing from the output:
 
@@ -277,4 +277,4 @@ Seven more tools, same dispatch model, same `tool: reason 'path'` errors and 0/1
 
 ## Verification gaps on the development machine
 
-The Blood 0.0.29 toolchain on Windows needs the MSVC C runtime link libraries to produce executables. On a machine without Visual Studio Build Tools, `blood check` and `blood lint` run, but `blood test` and `blood build` cannot link. The repository's CI runs the full sequence (type check, lint, Blood tests, native Linux build, shell integration tests) on `ubuntu-latest`, and that is where the release binary is built.
+The Blood 0.0.30 toolchain on Windows needs the MSVC C runtime link libraries to produce executables. On a machine without Visual Studio Build Tools, `blood check` and `blood lint` run, but `blood test` and `blood build` cannot link. The repository's CI runs the full sequence (type check, lint, Blood tests, native Linux build, shell integration tests) on `ubuntu-latest`, and that is where the release binary is built.

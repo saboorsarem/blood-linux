@@ -2,7 +2,7 @@ namespace blinux
 
 /// `buname` — print the kernel name, host, release, version and machine.
 ///
-/// Blood 0.0.29 offers `uname(2)` only as the raw extern service `std.os.UnameSys`, which a
+/// Blood 0.0.30 offers `uname(2)` only as the raw extern service `std.os.UnameSys`, which a
 /// package may provide only with the `.Ffi` capability this repository does not take. So the
 /// host name comes from `std.sys.Env.hostname()` (std's own `uname` binding) and the remaining
 /// fields from `/proc/sys/kernel/*`; the machine name is the CPU the binary runs on.

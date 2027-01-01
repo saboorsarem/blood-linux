@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded the pinned Blood toolchain to `0.0.30` (`package.blood`); README, docs, the
+  social banner and the Linux CI workflow now reference `0.0.30`. Blood 0.0.30 is a point
+  release with no `std`/`pkg` signature changes.
+
 ### Added
 
 - **`bseq [-s SEP] [first [step]] last`** — integer sequences in either direction with an optional
